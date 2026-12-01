@@ -85,10 +85,6 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .tl{border-inline-start:2px solid var(--bd);padding-inline-start:12px;margin:8px 4px}
 .tl .it{margin-bottom:12px;position:relative}.tl .it:before{content:"";position:absolute;inset-inline-start:-18px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--bd)}
 .tl .it.s-SUSPENSION:before{background:var(--bad)}.tl .it.s-REJECTED:before{background:var(--mut)}.tl .it.s-PENDING:before{background:var(--warn)}
-.kp{display:flex;gap:6px;margin-bottom:8px}
-.kp div{flex:1;background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 6px;text-align:center;min-width:0}
-.kp b{display:block;font:700 20px var(--mono)}.kp span{font-size:11.5px;color:var(--mut)}
-.kp .w b{color:var(--warn)}.kp .b b{color:var(--bad)}
 .badge.st-EXECUTED{color:#2fd27f;border-color:#2fd27f}.badge.st-REVIEW{color:#f5a524;border-color:#f5a524}.badge.st-REJECTED{color:#9aa0ad;border-color:#4a4f5c}
 .badge svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .rr{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0}.rr .rt{flex:1;min-width:0}.rr .rt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rr .rt small{color:var(--mut);font-family:var(--mono)}
@@ -96,6 +92,22 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .acts{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
 .pm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:56;width:min(340px,92vw);background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:16px;max-height:90dvh;overflow:auto}
 .pm .photo{margin-bottom:6px}
+.zwrap{position:relative;flex:1;min-width:0}.zbtn{text-align:start;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.zpanel{position:absolute;top:calc(100% + 6px);inset-inline:0;z-index:40;background:#1b1e25;border:1px solid var(--or);border-radius:12px;padding:8px;max-height:60dvh;overflow:auto}
+.zpanel label{display:flex;align-items:center;gap:8px;padding:9px 6px;border-radius:8px;cursor:pointer;min-height:40px}.zpanel label:hover{background:var(--card2)}.zpanel input{accent-color:var(--or);width:18px;height:18px}
+.zpanel .zbar{display:flex;gap:6px;margin-bottom:6px}
+.dur{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.log{background:var(--card2);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:12.5px}.log div{padding:2px 0;color:var(--mut)}.log b{color:var(--tx)}
+.rcard{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:8px}
+.rcard .meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+@media (min-width:1000px){
+  #app{max-width:1180px;display:grid;grid-template-columns:minmax(0,1fr) 400px;column-gap:16px;align-items:start}
+  #app>.top,#app>.search,#app>#results,#app>.sig{grid-column:1/-1}
+  #v-orders,#v-riders{grid-column:1}
+  #v-susp,#v-susp[hidden]{grid-column:2;grid-row:3/span 4;display:block!important;position:sticky;top:110px}
+  #dock button[data-v="susp"]{display:none}
+  .dock{max-width:560px;margin:0 auto}
+}
 .sig{text-align:center;color:var(--mut);font-weight:300;font-size:11.5px;padding:12px 0 4px}
 html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 </style>
@@ -117,26 +129,24 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
     <div class="r1"><div class="ini" id="idIni"></div><div class="who"><b id="idName"></b><small>CAPTAIN RIDER</small></div>
       <span class="badge ok" id="live"><i class="pulse" style="width:8px;height:8px"></i><span id="liveT">LIVE STREAM</span></span>
       <button class="btn sm ghost" id="btnRefresh">Refresh</button></div>
-    <div class="r2"><select class="sel" id="zoneSel" aria-label="Zone"></select></div>
+    <div class="r2"><div class="zwrap"><button class="sel zbtn" id="zbtn" type="button" aria-haspopup="true"></button><div class="zpanel" id="zpanel" hidden></div></div></div>
   </div>
-  <div class="kp" id="kp"></div>
   <input class="search" id="q" placeholder="Search order #, rider ID, name, phone, national ID" autocomplete="off">
   <div id="results" hidden></div>
-  <section id="v-orders"><div class="chips" id="zoneChips"></div>
-    <div class="chips"><button class="chip" id="delBtn">DELAYED</button><button class="chip" id="staleBtn" hidden>STALE</button><button class="chip" id="hybridBtn">HYBRID ONLY</button><button class="chip" id="selAll">SELECT ALL IN VIEW</button></div>
+  <section id="v-orders">    <div class="chips"><button class="chip" id="hybridBtn">HYBRID ONLY</button><button class="chip" id="selAll">SELECT ALL IN VIEW</button></div>
     <div class="sec"><span>ORDERS</span><span class="badge" id="dCount">0</span></div><div id="dList"></div><button class="btn ghost more" id="dMore" hidden>LOAD MORE</button></section>
   <section id="v-riders" hidden><div class="chips" id="rChips"></div>
     <div class="sec"><span>ACTIVE RIDERS</span><span class="badge" id="rCount">0</span></div><div id="rList"></div><button class="btn ghost more" id="rMore" hidden>LOAD MORE</button></section>
   <section id="v-susp" hidden><div class="sec"><span>REQUESTS</span><button class="btn sm" id="newReq">NEW REQUEST</button></div><div id="sList" class="tl"></div></section>
   <footer class="sig"><div class="mono" style="font-size:11px" id="pv"></div><span class="sig-en">Developed by Mustafa ElMohsen</span><span class="sig-ar">تطوير: Mustafa ElMohsen</span></footer>
-  <div class="dock" id="dock"><button data-v="orders" class="on">ORDERS<span class="nb" id="nbDelay" hidden></span></button><button data-v="riders">RIDERS</button><button data-v="susp">SUSPENSION<span class="nb" id="nbSusp" hidden></span></button></div>
+  <div class="dock" id="dock"><button data-v="orders" class="on">ORDERS</button><button data-v="riders">RIDERS</button><button data-v="susp">SUSPENSION<span class="nb" id="nbSusp" hidden></span></button></div>
   <div class="fab" id="fab" hidden><button class="btn" id="fabCopy">COPY SELECTED (0)</button><button class="btn ok" id="fabWa">WHATSAPP OFFICE (0)</button></div>
 </div>
 <div id="sheet"></div><div class="toast" id="toast" hidden></div><div class="banner" id="banner" hidden></div>
 
 <script>
 'use strict';
-const PORTAL_VER = '69.5.0';
+const PORTAL_VER = '69.6.0';
 const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,7 +164,7 @@ const reqPill = (st) => { const k = st === 'IN REVIEW' ? 'REVIEW' : st; return `
 const photoSrc = (p) => (p ? (String(p).startsWith('data:') ? p : 'data:image/jpeg;base64,' + p) : '');
 const intl = (p) => { const d = latin(p).replace(/\D/g, ''); return d.startsWith('0020') ? d.slice(2) : d.startsWith('20') ? d : d.startsWith('0') ? '2' + d : d ? '20' + d : ''; };
 const uniq = (a) => [...new Map((a || []).map((o) => [o.order_code, o])).values()];
-const S = { showStale: false, me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, delOnly: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [] };
+const S = { me: null, zsel: new Set(), live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [] };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2200); }
 function banner(m) { const b = $('#banner'); b.textContent = m; b.hidden = false; clearTimeout(banner.h); banner.h = setTimeout(() => { b.hidden = true; }, 7000); }
@@ -233,12 +243,12 @@ async function signIn(email) {
   ls.set('tc_email', email);
   await deviceGate();
 }
-async function silentCheck() { try { const j = await bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 7000); if (j && j.status === 'denied') logout(); } catch (_) { /* cached mode */ } }
+async function silentCheck() { try { const j = await bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: zoneLabel() }, 7000); if (j && j.status === 'denied') logout(); } catch (_) { /* cached mode */ } }
 async function deviceGate() {
   const me = S.me;
   for (;;) {
     let st = '';
-    try { st = (await bridge({ action: 'hb', email: me.email, device_id: deviceId(), name: me.name, zone: S.zone }, 7000)).status; }
+    try { st = (await bridge({ action: 'hb', email: me.email, device_id: deviceId(), name: me.name, zone: zoneLabel() }, 7000)).status; }
     catch (_) { if (ls.get('tc_appr') === me.email) st = 'approved'; else { $('#lgErr').textContent = 'CANNOT VERIFY THIS DEVICE - CHECK YOUR CONNECTION'; gate(loginHtml); return; } }
     if (st === 'approved') { ls.set('tc_appr', me.email); start(); return; }
     if (st === 'denied') { gate('<p><span class="badge bad">ACCESS DENIED</span></p><p>This device was not approved by the coordinator.</p><button class="btn ghost" id="lgBack">Back</button>'); return; }
@@ -252,27 +262,11 @@ async function deviceGate() {
 const live = () => S.live || {};
 const nz = (x) => String(x == null ? '' : x).toLowerCase().trim().replace(/_/g, ' ');
 const CLOSED = /(complet|cancel|deliver|clos|reject|fail)/i;
-const STALE_MIN = Number((new URLSearchParams(location.search)).get('stale') || ls.get('tc_stale') || 0);   // off unless explicitly enabled (e.g. ?stale=1440)
 const zoneNameOf = (id) => { const z = (live().zones || []).find((q) => q.zone_id === id); return z ? z.zone_name : id; };
-const zoneMatch = (o, zone) => !zone || zone === 'ALL' || nz(o.zone_id) === nz(zone) || nz(o.zone) === nz(zone) || nz(o.zone) === nz(zoneNameOf(zone));
-const delayOf = (o, now) => { const due = Number(o.due_at) || 0; return due > 0 ? Math.floor((now - due) / 60000) : (o.delay_minutes == null ? null : o.delay_minutes); };   // always from the deadline
-/** the ONLY place delayed orders are counted: unique order_code, active only, same zone-filtered array for counters, badge, chip and list */
-function computeDelayed(orders, zone, now) {
-  now = now || Date.now();
-  const seen = new Map();
-  (orders || []).forEach((o) => { if (o && o.order_code && !CLOSED.test(o.status || '') && zoneMatch(o, zone) && !seen.has(o.order_code)) seen.set(o.order_code, o); });
-  const all = [], stale = [];
-  seen.forEach((o) => { const d = delayOf(o, now); if (d == null || d < 1) return; const x = { ...o, delay_minutes: d }; if (STALE_MIN > 0 && d > STALE_MIN) stale.push(x); else all.push(x); });
-  return { all, stale, n1: all.length, n15: all.filter((o) => o.delay_minutes >= 15).length, n30: all.filter((o) => o.delay_minutes >= 30).length };
-}
-const zones = () => live().zones || [];
-function allOrders() { return uniq(((live().active_orders || {}).orders) || ((live().delayed || {}).orders) || []); }
+const zoneMatch = (o) => S.zsel.size === 0 || [...S.zsel].some((id) => nz(o.zone_id) === nz(id) || nz(o.zone) === nz(zoneNameOf(id)));   // none selected = ALL ZONES
+function allOrders() { return uniq(((live().active_orders || {}).orders) || []).filter((o) => !CLOSED.test(o.status || '')); }
 function orderRows() {
-  const now = Date.now();
-  const base = allOrders().filter((o) => !CLOSED.test(o.status || '') && zoneMatch(o, S.zone) && (!S.hybrid || o.is_hybrid));
-  const cd = computeDelayed(base, 'ALL', now);
-  const rows = S.showStale ? cd.stale : S.delOnly ? cd.all : base.map((o) => ({ ...o, delay_minutes: delayOf(o, now) }));
-  return rows.sort((a, b) => (b.delay_minutes == null ? -1 : b.delay_minutes) - (a.delay_minutes == null ? -1 : a.delay_minutes));
+  return allOrders().filter((o) => zoneMatch(o) && (!S.hybrid || o.is_hybrid)).sort((a, b) => String(a.vendor || '').localeCompare(String(b.vendor || '')) || String(a.order_code).localeCompare(String(b.order_code)));
 }
 function doubles() { const m = {}; allOrders().forEach((o) => (o.riders || []).forEach((r) => { if (r.rider_id) m[r.rider_id] = (m[r.rider_id] || 0) + 1; })); return m; }
 const photoOf = (id) => S.photos[id] || '';
@@ -286,65 +280,53 @@ function riderBlock(r, dbl) {
   if (r && r.rider_id) S.riderHints[r.rider_id] = { ...(S.riderHints[r.rider_id] || {}), ...r };
   const ph = intl(r.rider_phone);
   return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
-    <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
+    ${r.rider_id ? riderLine(r.rider_id) : ''}<div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
 }
 function orderCard(o, sel, dbl) {
   const rs = ridersOf(o), isDbl = rs.some((r) => dbl[r.rider_id] > 1);
-  return `<div class="card ${o.delay_minutes >= 30 ? 'crit' : o.delay_minutes >= 15 ? 'late' : ''}" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
-    <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${o.delay_minutes != null && o.delay_minutes > 0 ? `<span class="badge ${o.delay_minutes >= 30 ? 'bad' : o.delay_minutes >= 15 ? 'warn' : 'ok'}">+${o.delay_minutes} MIN</span>` : ''}${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
+  return `<div class="card" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
+    <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
     <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}</div>${rs.map((r) => riderBlock(r)).join('')}
     <div class="l3"><button class="btn sm ghost" data-det="${esc(o.order_code)}">DETAILS</button><button class="btn sm ghost" data-rq-order="${esc(o.order_code)}">REQUEST</button></div></div></div></div>`;
 }
 
 // ---------------------------------------------------------------- rendering (25 cards per batch)
-function renderKpi() {
-  const c = computeDelayed(allOrders(), S.zone);
-  $('#kp').innerHTML = `<div><b>${c.n1}</b><span>إجمالي المتأخر</span></div><div class="w"><b>${c.n15}</b><span>تأخير +15د</span></div><div class="b"><b>${c.n30}</b><span>تأخير +30د</span></div>`;
-}
-function selfCheck() {                                   // console check: portal vs the extension's own per-zone delayed counts for the same snapshot
-  const L = live();
-  if (!L.delay_counts || !L.t || selfCheck.t === L.t) return;
-  selfCheck.t = L.t;
-  (L.zones || []).forEach((z) => {
-    const h = L.delay_counts[z.zone_id] || L.delay_counts[String(z.zone_id).replace(/[^\w-]/g, '_')];
-    if (!h) return;
-    const p = computeDelayed(allOrders(), z.zone_id, L.t), same = p.n1 === h.n1 && p.n15 === h.n15 && p.n30 === h.n30;
-    console[same ? 'log' : 'warn']('[self-check] ' + z.zone_name, { portal: { n1: p.n1, n15: p.n15, n30: p.n30 }, hurrier: h });
-  });
-}
 function renderOrders() {
   const rows = orderRows(), part = rows.slice(0, S.nD), dbl = doubles();
   S.rows = rows;
   $('#dCount').textContent = rows.length;
-  const cdz = computeDelayed(allOrders(), S.zone), nDel = cdz.n1; $('#nbDelay').hidden = !nDel; $('#nbDelay').textContent = nDel > 99 ? '99+' : nDel;   // badge = the selected zone's delayed count
-  $('#delBtn').textContent = 'DELAYED (' + nDel + ')'; $('#staleBtn').hidden = !cdz.stale.length; $('#staleBtn').textContent = 'STALE (' + cdz.stale.length + ')'; $('#staleBtn').classList.toggle('on', !!S.showStale);
-  $('#zoneChips').innerHTML = zones().length > 1 ? [{ zone_id: 'ALL', zone_name: 'ALL ZONES' }].concat(zones()).map((z) => `<button class="chip ${S.zone === z.zone_id ? 'on' : ''}" data-zc="${esc(z.zone_id)}">${esc(z.zone_name)}</button>`).join('') : '';
-  $('#hybridBtn').classList.toggle('on', S.hybrid); $('#delBtn').classList.toggle('on', S.delOnly);
+  $('#hybridBtn').classList.toggle('on', S.hybrid); 
   $('#dList').innerHTML = !S.live ? '<div class="sk"></div><div class="sk"></div><div class="sk"></div>' : (part.map((o) => orderCard(o, true, dbl)).join('') || '<div class="empty">NO ORDERS</div>');
   $('#dMore').hidden = part.length >= rows.length; $('#dMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
   const k = S.sel.size; $('#fab').hidden = k === 0 || S.view !== 'orders'; $('#fabCopy').textContent = 'COPY SELECTED (' + k + ')'; $('#fabWa').textContent = 'WHATSAPP OFFICE (' + k + ')';
 }
 function riderRows() {
   const dbl = doubles(), m = live().riders || {};
-  const zoneIds = new Set(); if (S.zone !== 'ALL') allOrders().filter((o) => zoneMatch(o, S.zone) && !CLOSED.test(o.status || '')).forEach((o) => ridersOf(o).forEach((r) => zoneIds.add(String(r.rider_id))));
-  return Object.values(m).filter((r) => S.zone === 'ALL' || zoneIds.has(String(r.rider_id))).map((r) => ({ ...r, dbl: dbl[r.rider_id] > 1 })).filter((r) => S.rf === 'ALL' || (S.rf === 'ON ORDER' && r.state === 'ON ORDER') || (S.rf === 'DOUBLE' && r.dbl) || (S.rf === 'BREAK' && /temp|break/i.test(r.status || ''))).sort((a, b) => String(a.rider_name).localeCompare(String(b.rider_name)));
+  const zoneIds = new Set(); if (S.zsel.size) allOrders().filter((o) => zoneMatch(o)).forEach((o) => ridersOf(o).forEach((r) => zoneIds.add(String(r.rider_id))));
+  return Object.values(m).filter((r) => !S.zsel.size || zoneIds.has(String(r.rider_id))).map((r) => ({ ...r, dbl: dbl[r.rider_id] > 1 })).filter((r) => S.rf === 'ALL' || (S.rf === 'ON ORDER' && r.state === 'ON ORDER') || (S.rf === 'DOUBLE' && r.dbl) || (S.rf === 'BREAK' && /temp|break/i.test(r.status || ''))).sort((a, b) => String(a.rider_name).localeCompare(String(b.rider_name)));
 }
 function renderRiders() {
   const rows = riderRows(), part = rows.slice(0, S.nR);
   $('#rCount').textContent = rows.length;
   $('#rChips').innerHTML = [['ALL', 'ALL'], ['ON ORDER', 'ON ORDER'], ['DOUBLE', 'دبل أوردر'], ['BREAK', 'BREAK']].map(([k, t]) => `<button class="chip ${S.rf === k ? 'on' : ''}" data-rf="${k}">${t}</button>`).join('');
-  $('#rList').innerHTML = part.map((r) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(r.rider_id)}" style="cursor:pointer">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id)}</small></div><span class="badge blue">${esc(fmtStatus(r.state || r.status))}</span>${r.dbl ? '<span class="badge warn">دبل أوردر</span>' : ''}</div>
-    <div class="acts">${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>` : ''}<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button><button class="mini" data-rq-rider="${esc(r.rider_id)}">REQUEST</button></div></div></div></div>`).join('') || '<div class="empty">NO RIDERS</div>';
+  $('#rList').innerHTML = part.map((r) => riderCard(r)).join('') || '<div class="empty">NO RIDERS</div>';
   $('#rMore').hidden = part.length >= rows.length; $('#rMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
 }
-function renderZoneSel() { const z = zones(); $('#zoneSel').innerHTML = [{ zone_id: 'ALL', zone_name: 'ALL ZONES' }].concat(z).map((q) => `<option value="${esc(q.zone_id)}" ${S.zone === q.zone_id ? 'selected' : ''}>${esc(q.zone_name)}</option>`).join(''); }
+function zoneLabel() { return S.zsel.size === 0 ? 'ALL ZONES' : S.zsel.size === 1 ? zoneNameOf([...S.zsel][0]) : S.zsel.size + ' ZONES SELECTED'; }
+function renderZoneSel() {
+  const z = zones(), open = !$('#zpanel').hidden;
+  $('#zbtn').innerHTML = `<span>${esc(zoneLabel())}</span><span class="badge ${S.zsel.size ? 'or' : ''}">${S.zsel.size || 'ALL'}</span>`;
+  $('#zpanel').innerHTML = `<div class="zbar"><button class="mini" data-zall="1">ALL ZONES</button><button class="mini" data-zclear="1">CLEAR / RESET</button></div>` + z.map((q) => `<label><input type="checkbox" data-zchk="${esc(q.zone_id)}" ${S.zsel.has(String(q.zone_id)) ? 'checked' : ''}>${esc(q.zone_name)}</label>`).join('');
+  $('#zpanel').hidden = !open;
+}
+function zonesChanged() { ls.set('tc_zsel', JSON.stringify([...S.zsel])); S.nD = 25; S.nR = 25; renderAll(); }
 function renderStrip() {
   $('#idIni').innerHTML = HELMET; $('#idName').textContent = S.me.name;
   const age = S.lastOk ? Math.round((Date.now() - S.lastOk) / 1000) : null, up = age != null && age < 20;
   const b = $('#live'); b.className = 'badge ' + (up ? 'ok' : 'warn');
   b.innerHTML = up ? `<i class="pulse" style="width:8px;height:8px"></i><span>LIVE STREAM ${age}s</span>` : '<span>CACHED MODE</span>';
 }
-function renderAll() { renderStrip(); renderZoneSel(); renderKpi(); renderOrders(); if (S.view === 'riders') renderRiders(); selfCheck(); }
+function renderAll() { renderStrip(); renderZoneSel(); renderOrders(); if (S.view === 'riders') renderRiders(); enrichVisible(); }
 
 // ---------------------------------------------------------------- details / rider photo on demand
 function openSheet(html) { $('#sheet').innerHTML = '<div class="shade" data-close="1"></div><div class="sheet">' + html + '</div>'; }
@@ -357,18 +339,42 @@ async function photoFor(id) {
   return p;
 }
 const DASH = '\u2014';
+function riderLine(id) {                                   // zone / status / shift / contract / vehicle - never silently empty
+  const f = riderFull(id), susp = /suspend|block/i.test(f.status), unk = !f.status && !S.riderInfo[id];
+  return `<div class="meta"><span class="badge ${susp ? 'bad' : unk ? '' : 'ok'}">${susp ? 'SUSPENDED' : f.status ? esc(fmtStatus(f.status)) : unk ? 'LOADING...' : 'ACTIVE'}</span>${f.shift ? `<span class="badge ${f.shift === 'ON SHIFT' ? 'blue' : ''}">${f.shift}</span>` : ''}<span class="badge ${f.zone ? '' : 'warn'}">${esc(f.zone || 'NO ZONE / POINT ASSIGNED')}</span>${f.company ? `<span class="badge">${esc(f.company)}</span>` : ''}${f.vehicle ? `<span class="badge">${esc(f.vehicle)}</span>` : ''}</div>`;
+}
+function riderCard(r) {
+  const id = String(r.rider_id || ''); if (id) S.riderHints[id] = { ...(S.riderHints[id] || {}), ...r };
+  const f = riderFull(id), phone = f.phone || r.rider_phone || '';
+  return `<div class="rcard" data-rid="${esc(id)}"><div class="rr">${avHtml(photoOf(id), id)}<div class="rt" data-open="${esc(id)}" style="cursor:pointer"><b>${esc(f.name || r.rider_name || DASH)}</b><small>${esc(id)}${phone ? ' - ' + esc(phone) : ''}</small></div></div>${riderLine(id)}
+    <div class="acts"><button class="mini" data-cp="${esc(id)}">COPY ID</button>${phone ? `<button class="mini" data-cp="${esc(phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(phone)}">CALL</a>` : ''}<button class="mini" data-rq-rider="${esc(id)}">REQUEST</button></div></div>`;
+}
+S.enr = { q: [], busy: 0, tries: {} };
+function enrichRiders(ids) {                               // photo + full data for every rider on screen: cached /rider_photos first, else /rpc (3 tries, 15s apart)
+  (ids || []).forEach((id) => { id = String(id || ''); if (!/^\d{3,12}$/.test(id)) return; const t = S.enr.tries[id] || { n: 0, at: 0 }; if ((S.riderInfo[id] && photoOf(id)) || t.n >= 3 || Date.now() - t.at < 15000 || S.enr.q.includes(id)) return; S.enr.q.push(id); });
+  pumpEnrich();
+}
+function pumpEnrich() {
+  while (S.enr.busy < 3 && S.enr.q.length) {
+    const id = S.enr.q.shift(); S.enr.busy++;
+    S.enr.tries[id] = { n: ((S.enr.tries[id] || {}).n || 0) + 1, at: Date.now() };
+    liveLookup('R:' + id).then((res) => { const rd = (res.data || {}).rider || {}; S.riderInfo[id] = { ...riderOut(rd), rider_name: rd.rider_name || rd.name || rd.full_name || '', rider_phone: rd.rider_phone || rd.phone_number || rd.phone || '' }; const ph = rd.photo_base64 || rd.photo; if (ph) { S.photos[id] = ph; IDB.set('p:' + id, ph); } })
+      .catch(() => {}).finally(() => { S.enr.busy--; scheduleRender(); pumpEnrich(); });
+  }
+}
+const enrichVisible = () => enrichRiders([...document.querySelectorAll('[data-av]')].map((e) => e.dataset.av).slice(0, 60));
 function riderFull(id) {                                 // merge: /rpc answer first, then the card / result that opened the modal, then the live roster
   const srcs = [S.riderInfo[id], S.riderHints[id], (live().riders || {})[id], (S.resRiders || {})[id]].filter(Boolean);
   const pick = (...keys) => { for (const o of srcs) for (const k of keys) { const v = o[k]; if (v != null && String(v).trim() !== '') return String(v).trim(); } return ''; };
   return { id, name: pick('rider_name', 'full_name', 'name'), status: pick('status', 'contract_status', 'state', 'delivery_status'), phone: pick('rider_phone', 'phone_number', 'phone'), zone: pick('zone', 'city_name', 'starting_point'),
-    company: pick('contract_name', 'company_name'), vehicle: [pick('vehicle_number', 'plate_number'), pick('batch_number') ? 'BATCH ' + pick('batch_number') : ''].filter(Boolean).join(' / ') };
+    shift: (() => { const lr = (live().riders || {})[id]; return lr && lr.on_shift !== undefined ? (lr.on_shift ? 'ON SHIFT' : 'OFF SHIFT') : ''; })(), company: pick('contract_name', 'company_name'), vehicle: [pick('vehicle_number', 'plate_number'), pick('batch_number') ? 'BATCH ' + pick('batch_number') : ''].filter(Boolean).join(' / ') };
 }
 function renderRiderModal(id) {
   if (S.openRider !== id) return;
   const r = riderFull(id), p = photoOf(id);
   const f = (k, v, mono) => `<div class="f"><span>${k}</span><b class="${mono ? 'ltr mono' : ''}">${esc(v || DASH)}</b></div>`;
   $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo ${p ? '' : 'load'}" id="pmPhoto" style="width:160px;height:160px">${p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET}</div>
-    <h3 style="text-align:center;margin:6px 0">${esc(r.name || DASH)}</h3>${f('RIDER ID', id, true)}${f('STATUS', r.status ? fmtStatus(r.status) : '')}${f('PHONE', r.phone, true)}${f('ZONE / CITY', r.zone)}${f('COMPANY / CONTRACT', r.company)}${f('VEHICLE / PLATE / BATCH', r.vehicle)}
+    <h3 style="text-align:center;margin:6px 0">${esc(r.name || DASH)}</h3>${f('RIDER ID', id, true)}${f('STATUS', r.status ? fmtStatus(r.status) : '')}${f('PHONE', r.phone, true)}${f('SHIFT', r.shift)}${f('ZONE / CITY', r.zone || 'NO ZONE / POINT ASSIGNED')}${f('COMPANY / CONTRACT', r.company)}${f('VEHICLE / PLATE / BATCH', r.vehicle)}
     <div class="l3" style="margin-top:10px">${r.phone ? `<a class="btn ok" style="flex:1" href="tel:${esc(r.phone)}">CALL</a>` : ''}<button class="btn" style="flex:1" data-rq-rider="${esc(id)}">REQUEST</button><button class="btn ghost" style="flex:1" data-close="1">CLOSE</button></div></div>`;
 }
 async function openRiderModal(id) {
@@ -387,7 +393,7 @@ const riderSheet = (id) => openRiderModal(id);
 function orderSheet(code) {
   const o = allOrders().find((x) => x.order_code === code); if (!o) return;
   const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
-  openSheet(`<h3>#${esc(o.order_code)} ${stagePill(o.status)}</h3>${f('RESTAURANT', o.vendor || o.restaurant_name)}${f('ZONE', o.zone)}${f('TYPE', o.is_hybrid ? 'HYBRID' : 'MART')}${f('DELAY', o.delay_minutes != null ? '+' + o.delay_minutes + ' MIN' : '')}
+  openSheet(`<h3>#${esc(o.order_code)} ${stagePill(o.status)}</h3>${f('RESTAURANT', o.vendor || o.restaurant_name)}${f('ZONE', o.zone)}${f('TYPE', o.is_hybrid ? 'HYBRID' : 'MART')}
     <div class="sec"><span>RIDERS</span></div>${ridersOf(o).map((r) => `<div data-open="${esc(r.rider_id)}" style="cursor:pointer">${riderBlock(r)}</div>`).join('') || '<div class="empty">NO RIDER</div>'}<div class="l3" style="margin-top:8px"><button class="btn" style="flex:1" data-rq-order="${esc(o.order_code)}">REQUEST</button><button class="btn ghost" style="flex:1" data-close="1">CLOSE</button></div>`);
 }
 
@@ -411,7 +417,7 @@ function liveLookup(code, signal) {
 const riderOut = (r) => ({ status: r.status || '', phone_number: r.phone_number || r.phone || '', city_name: r.city_name || '', starting_point: r.starting_point || '', company_name: r.company_name || '', vehicle_number: r.vehicle_number || '', plate_number: r.plate_number || '', batch_number: r.batch_number || '', full_name: r.full_name || '', zone: r.zone || '', previous: !!r.previous, rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
-  if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
+  if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
   if (d.rider) out.riders.push(riderOut(d.rider));
   out.riders.forEach((r) => { if (r.photo_base64) S.photos[r.rider_id] = r.photo_base64; });
   return out;
@@ -429,13 +435,16 @@ function renderResults(res, pending) {
   S.resOrders = S.resOrders || {}; S.resRiders = S.resRiders || {}; (res.orders || []).forEach((o) => { S.resOrders[o.order_code] = o; }); (res.riders || []).forEach((r) => { S.resRiders[r.rider_id] = r; });
   (res.riders || []).forEach((x) => { if (x.rider_id) S.riderHints[x.rider_id] = { ...(S.riderHints[x.rider_id] || {}), ...x }; });
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
-  const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id), x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div></div></div></div>`).join('');
+  const r = (res.riders || []).map((x) => riderCard(x)).join('');
+  setTimeout(enrichVisible, 0);
   box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? '<div class="empty">NO RESULTS</div>' : '');
 }
 async function runSearch() {
   const raw = $('#q').value, n = norm(raw);
   if (S.acAbort) S.acAbort.abort();
   if (!raw.trim()) { $('#results').hidden = true; showView(S.view); return; }
+  if (!/[\p{L}\p{N}]/u.test(raw)) { ['orders', 'riders', 'susp'].forEach((v) => { $('#v-' + v).hidden = true; }); $('#results').hidden = false; $('#results').innerHTML = '<div class="empty">INVALID SEARCH - USE AN ORDER CODE, RIDER ID, NAME OR PHONE</div>'; return; }
+  if (raw.trim().length < 3) { ['orders', 'riders', 'susp'].forEach((v) => { $('#v-' + v).hidden = true; }); $('#results').hidden = false; $('#results').innerHTML = '<div class="empty">TYPE AT LEAST 3 CHARACTERS</div>'; return; }
   ['orders', 'riders', 'susp'].forEach((v) => { $('#v-' + v).hidden = true; });
   const ac = new AbortController(); S.acAbort = ac;
   const lr = localSearch(n), hasLocal = lr.orders.length || lr.riders.length;
@@ -455,30 +464,38 @@ let qT = null;
 const onQ = () => { clearTimeout(qT); qT = setTimeout(runSearch, 250); };
 
 // ---------------------------------------------------------------- requests: Suspend / Unsuspend / Password Reset -> Firebase /captain_requests, live status
+const DURS = [['d1', '1 day'], ['d2', '2 days'], ['d3', '3 days'], ['w1', '1 week'], ['m1', '1 month'], ['y1', '1 year'], ['custom', 'Custom']];
 const TYPES = [['SUSPEND', 'SUSPEND'], ['UNSUSPEND', 'UNSUSPEND'], ['PASSWORD_RESET', 'PASSWORD RESET']];
 const isPending = (st) => /^(in review|pending)$/i.test(String(st || ''));
-const statusOf = (st) => (isPending(st) ? 'IN REVIEW' : /^(approved|executed)$/i.test(String(st || '')) ? 'EXECUTED' : 'REJECTED');
 async function pollReqs() {
   try {
     const all = (await fb('/captain_requests', null, 6000)) || {};
     const seen = (() => { try { return JSON.parse(ls.get('tc_req_seen') || '{}'); } catch (_) { return {}; } })();
     const mine = Object.entries(all).filter(([, q]) => q && String(q.captain_email || '').toLowerCase() === S.me.email && Date.now() - (Number(q.t || q.created_at) || 0) < 24 * 3600000).map(([id, q]) => ({ id, ...q })).sort((a, b) => (b.t || 0) - (a.t || 0));
     let changed = false;
-    mine.forEach((q) => { const st = statusOf(q.status); if (seen[q.id] === 'IN REVIEW' && st !== 'IN REVIEW') { changed = true; banner('REQUEST UPDATED: ' + ((q.rider_names && q.rider_names[0]) || q.rider_id) + ' - ' + st); } seen[q.id] = st; });
+    mine.forEach((q) => { const st = statusOf(q.status), key = st + '|' + ((q.approved_duration || {}).key || ''); if (seen[q.id] && seen[q.id] !== key && st !== 'IN REVIEW') { changed = true; banner('REQUEST UPDATED: ' + (listOf(q.rider_names)[0] || q.rider_id) + ' - ' + st + (q.approved_duration ? ' - ' + q.approved_duration.label + (q.coordinator_comment ? ' - ' + q.coordinator_comment : '') : '')); } seen[q.id] = key; });
     ls.set('tc_req_seen', JSON.stringify(seen));
     if (changed) chime();
     S.reqs = mine; renderReqs();
   } catch (_) { /* keep the last list */ }
 }
 const listOf = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []);
+const statusOf = (st) => (isPending(st) ? 'IN REVIEW' : /^scheduled$/i.test(String(st || '')) ? 'APPROVED' : /^(approved|executed)$/i.test(String(st || '')) ? 'EXECUTED' : 'REJECTED');
+const mmss = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+function reqText(q) { const ids = listOf(q.rider_ids).length ? listOf(q.rider_ids) : [q.rider_id], names = listOf(q.rider_names), ad = q.approved_duration;
+  return ['REQUEST ' + q.id, String(q.type || '').replace('_', ' ') + ' - ' + statusOf(q.status), 'RIDERS: ' + ids.map((id, i) => (names[i] || '') + ' ' + id).join(', '), q.order_code ? 'ORDER: ' + q.order_code : '', ad ? 'APPROVED DURATION: ' + ad.label : '', q.coordinator_comment ? 'COMMENT: ' + q.coordinator_comment : ''].filter(Boolean).join('\n'); }
 function renderReqs() {
   const pend = S.reqs.filter((q) => isPending(q.status)).length;
   $('#nbSusp').hidden = !pend; $('#nbSusp').textContent = pend;
-  $('#sList').innerHTML = S.reqs.map((q) => { const st = statusOf(q.status), ids = listOf(q.rider_ids).length ? listOf(q.rider_ids) : [q.rider_id], names = listOf(q.rider_names), res = q.results || {};
-    return `<div class="it s-${st === 'IN REVIEW' ? 'PENDING' : st === 'EXECUTED' ? 'SUSPENSION' : 'REJECTED'}"><div class="l1"><span class="badge">${esc(String(q.type || '').replace('_', ' '))}</span>${q.order_code ? `<span class="badge blue">#${esc(q.order_code)}</span>` : ''}${reqPill(st)}</div>
+  $('#sList').innerHTML = S.reqs.map((q) => { const st = statusOf(q.status), ids = listOf(q.rider_ids).length ? listOf(q.rider_ids) : [q.rider_id], names = listOf(q.rider_names), res = q.results || {}, ad = q.approved_duration, rd = q.requested_duration, log = listOf(q.decision_log);
+    return `<div class="it s-${st === 'IN REVIEW' ? 'PENDING' : st === 'REJECTED' ? 'REJECTED' : 'SUSPENSION'}"><div class="l1"><span class="badge">${esc(String(q.type || '').replace('_', ' '))}</span>${q.order_code ? `<span class="badge blue">#${esc(q.order_code)}</span>` : ''}${reqPill(st === 'APPROVED' ? 'IN REVIEW' : st).replace('IN REVIEW', st === 'APPROVED' ? 'APPROVED' : 'IN REVIEW')}${/^scheduled$/i.test(q.status) && q.execute_at ? `<span class="badge warn" data-exec="${Number(q.execute_at)}">EXECUTES IN ${mmss(q.execute_at - Date.now())}</span>` : ''}</div>
     <div class="acts">${ids.map((id, i) => `<span class="chip on" style="cursor:default">${esc(names[i] || '')} <span class="ltr mono">${esc(id)}</span>${res[id] ? (res[id].ok ? ' - OK' : ' - FAILED') : ''}</span>`).join('')}</div>
-    <div class="l2">${esc(q.reason || '')}${q.comment ? ' - ' + esc(q.comment) : ''}${q.coordinator_comment ? ' | ' + esc(q.coordinator_comment) : ''}${q.note ? ' - ' + esc(q.note) : ''}</div><div class="l2 mono" style="font-size:11px">${new Date(q.t || q.created_at).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })}</div></div>`; }).join('') || '<div class="empty">NO REQUESTS TODAY</div>';
+    <div class="l2">${esc(q.reason || '')}${q.comment ? ' - ' + esc(q.comment) : ''}${rd ? ' | REQUESTED ' + esc(rd.label) : ''}</div>
+    ${ad ? `<div class="l2"><b>APPROVED DURATION: ${esc(ad.label)}</b>${q.coordinator_comment ? ' | COMMENT: ' + esc(q.coordinator_comment) : ''}${q.approved_by ? ' | BY ' + esc(q.approved_by) : ''}</div>` : ''}${q.note ? `<div class="l2">${esc(q.note)}</div>` : ''}
+    ${log.length ? `<div class="log">${log.map((e) => `<div><b>${esc(e.event)}</b> ${new Date(e.t).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })}${e.text ? ' - ' + esc(e.text) : ''}</div>`).join('')}</div>` : ''}
+    <div class="acts"><button class="mini" data-cp-req="${esc(q.id)}">COPY DECISION</button><span class="l2 mono" style="font-size:11px">${new Date(q.t || q.created_at).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })}</span></div></div>`; }).join('') || '<div class="empty">NO REQUESTS TODAY</div>';
 }
+setInterval(() => { document.querySelectorAll('[data-exec]').forEach((e) => { e.textContent = 'EXECUTES IN ' + mmss(+e.dataset.exec - Date.now()); }); }, 1000);
 // ---- request flow: 1..n riders (chips), order code -> checklist of its riders, one reusable modal
 S.rq = { riders: new Map(), order_code: '', cands: [] };
 const candOut = (r) => ({ rider_id: String(r.rider_id || ''), rider_name: r.rider_name || '', rider_phone: r.rider_phone || '', zone: r.zone || '', status: r.delivery_status || r.status || '', previous: !!r.previous });
@@ -491,7 +508,8 @@ function reqSheet() {
   openSheet(`<h3>NEW REQUEST</h3><div class="chips" id="rqTypes">${TYPES.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-type="${k}">${t}</button>`).join('')}</div>
     <div class="rr"><input class="in" id="rqRid" style="margin:0" placeholder="Rider ID or order code" autocomplete="off"><button class="btn sm" id="rqAdd">ADD</button></div><div id="rqSug"></div><div id="rqInfo" class="l2" style="min-height:20px"></div>
     <div id="rqList"></div><div class="acts" id="rqChips"></div>
-    <div class="sec"><span>REASON</span></div><div class="chips" id="rqReasons">${REASONS.map((r) => `<button class="chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+    <div id="rqDurBox"><div class="sec"><span>REQUESTED DURATION</span></div><div class="dur" id="rqDur">${DURS.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-dur="${k}">${t}</button>`).join('')}</div><input class="in" id="rqCustom" type="number" min="1" max="730" placeholder="Number of days" hidden></div>
+    <div class="sec"><span>REASON / ISSUE</span></div><div class="chips" id="rqReasons">${REASONS.map((r) => `<button class="chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     <input class="in" id="rqNote" placeholder="Comment (optional)" maxlength="160">
     <div class="l3"><button class="btn" id="rqGo" style="flex:1">SUBMIT</button><button class="btn ghost" data-close="1">CANCEL</button></div><div class="err" id="rqErr"></div>`);
 }
@@ -520,25 +538,29 @@ async function addRqInput() {
   } catch (_) { info.innerHTML = '<span class="badge bad">NOT FOUND</span>'; }
 }
 async function submitReq() {
+  if (S.submitting) return;
   const rq = S.rq, ids = [...rq.riders.keys()], on = $('#rqReasons .chip.on'), type = ($('#rqTypes .chip.on') || {}).dataset.type || 'SUSPEND';
   if (!ids.length) { $('#rqErr').textContent = 'ADD AT LEAST ONE RIDER'; return; }
   if (type === 'SUSPEND' && !on) { $('#rqErr').textContent = 'CHOOSE A REASON'; return; }
   const dup = S.reqs.find((q) => isPending(q.status) && q.type === type && String(q.order_code || '') === String(rq.order_code || '') && (listOf(q.rider_ids).length ? listOf(q.rider_ids) : [q.rider_id]).some((x) => ids.includes(String(x))));
   if (dup) { $('#rqErr').textContent = 'A PENDING REQUEST ALREADY EXISTS FOR THIS RIDER' + (rq.order_code ? ' AND ORDER' : ''); return; }
-  const btn = $('#rqGo'); btn.disabled = true;
+  const dk = ($('#rqDur .chip.on') || {}).dataset ? $('#rqDur .chip.on').dataset.dur : 'd1';
+  let reqDur = null;
+  if (type === 'SUSPEND') { let days = dk === 'custom' ? parseInt($('#rqCustom').value, 10) : ({ d1: 1, d2: 2, d3: 3, w1: 7, m1: 30, y1: 365 })[dk]; if (!(days >= 1 && days <= 730)) { $('#rqErr').textContent = 'ENTER A VALID NUMBER OF DAYS (1-730)'; return; } reqDur = { key: dk === 'custom' ? 'custom:' + days : dk, label: (DURS.find((d) => d[0] === dk) || [0, ''])[1] === 'Custom' ? days + ' days' : DURS.find((d) => d[0] === dk)[1], days }; }
+  S.submitting = true; const btn = $('#rqGo'); btn.disabled = true;
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), names = ids.map((i) => rq.riders.get(i).rider_name || ''), now = Date.now();
-  const zone = S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '';
+  const zone = S.zsel.size ? zoneLabel() : '';
   try {
-    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_ids: ids, rider_names: names, rider_id: ids[0], rider_name: names[0], order_code: rq.order_code || '', reason: on ? on.dataset.reason : type.replace('_', ' '), comment: ($('#rqNote').value || '').slice(0, 160), captain: S.me.name, captain_email: S.me.email, captain_name: S.me.name, zone, created_at: now, t: now, status: 'pending' }) }, 7000);
+    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_ids: ids, rider_names: names, rider_id: ids[0], rider_name: names[0], order_code: rq.order_code || '', reason: on ? on.dataset.reason : type.replace('_', ' '), comment: ($('#rqNote').value || '').slice(0, 160), requested_duration: reqDur, decision_log: [{ t: now, event: 'SUBMITTED', by: S.me.name, text: reqDur ? reqDur.label : type }], captain: S.me.name, captain_email: S.me.email, captain_name: S.me.name, zone, created_at: now, t: now, status: 'pending' }) }, 7000);
     closeSheet(); toast('REQUEST SENT'); pollReqs();
   } catch (_) { $('#rqErr').textContent = 'NO CONNECTION - TRY AGAIN'; }
-  btn.disabled = false;
+  S.submitting = false; btn.disabled = false;
 }
 
 // ---------------------------------------------------------------- batch copy / WhatsApp office
 function batchText() {
   const rows = (S.rows || []).filter((o) => S.sel.has(o.order_code));
-  return 'DELAYED ORDERS (' + rows.length + ') - PLEASE CLOSE:\n' + rows.map((o, i) => { const r = ridersOf(o)[0] || {}; return `${i + 1}. #${o.order_code} | ${o.vendor || o.restaurant_name || '-'} | ${r.rider_name || '-'} (${r.rider_id || '-'}) | ${r.rider_phone || '-'} | ${o.zone || '-'} | +${o.delay_minutes == null ? 0 : o.delay_minutes} min${o.is_hybrid ? ' | HYBRID' : ''}`; }).join('\n');
+  return 'ORDERS (' + rows.length + ') - PLEASE CHECK:\n' + rows.map((o, i) => { const r = ridersOf(o)[0] || {}; return `${i + 1}. #${o.order_code} | ${o.vendor || o.restaurant_name || '-'} | ${r.rider_name || '-'} (${r.rider_id || '-'}) | ${r.rider_phone || '-'} | ${o.zone || '-'}${o.is_hybrid ? ' | HYBRID' : ''}`; }).join('\n');
 }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (_) { const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); try { document.execCommand('copy'); } catch (__) {} x.remove(); } }
 
@@ -554,14 +576,14 @@ function showView(v) {
 function logout() { ls.set('tc_appr', ''); ls.set('tc_email', ''); gate(loginHtml); }
 async function start() {
   $('#gate').hidden = true; $('#app').hidden = false;
-  S.zone = ls.get('tc_zone') || 'ALL';
+  try { S.zsel = new Set(JSON.parse(ls.get('tc_zsel') || '[]').map(String)); } catch (_) { S.zsel = new Set(); }
   const c0 = LSC.read();                                   // synchronous first paint from localStorage (< 50ms)
   if (c0 && c0.live) { S.live = c0.live; S.lastOk = c0.t || 0; }
   renderAll(); showView('orders');
   startStream(); pollLive(true); loadPhotos();
   if (S.timers) return;
   S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(loadPhotos, 60000), setInterval(() => IDB.gc(), 15 * 60000),
-    setInterval(() => { if (!document.hidden) { bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 5000).then((j) => { if (j && j.status === 'denied') logout(); }).catch(() => {}); pollReqs(); } }, 20000)];
+    setInterval(() => { if (!document.hidden) { bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: zoneLabel() }, 5000).then((j) => { if (j && j.status === 'denied') logout(); }).catch(() => {}); pollReqs(); } }, 20000)];
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(true); });
 }
 document.addEventListener('click', (e) => {
@@ -570,22 +592,25 @@ document.addEventListener('click', (e) => {
   if (t.id === 'lgBack') return gate(loginHtml);
   if (t.closest('[data-close]')) return closeSheet();
   const av = t.closest('[data-av]'); if (av && av.dataset.av) { e.preventDefault(); return photoModal(av.dataset.av); }
+  const cr = t.closest('[data-cp-req]'); if (cr) { const q = S.reqs.find((x) => x.id === cr.dataset.cpReq); if (q) copyText(reqText(q)).then(() => toast('COPIED')); return; }
   const cp = t.closest('[data-cp]'); if (cp) { copyText(cp.dataset.cp).then(() => toast('COPIED')); return; }
   const d = t.closest('[data-det]'); if (d) return orderSheet(d.dataset.det);
   const o = t.closest('[data-open]'); if (o && o.dataset.open) return riderSheet(o.dataset.open);
-  const zc = t.closest('[data-zc]'); if (zc) { S.zone = zc.dataset.zc; ls.set('tc_zone', S.zone); S.nD = 25; return renderAll(); }
+  if (t.closest('#zbtn')) { const p = $('#zpanel'); p.hidden = !p.hidden; return; }
+  if (t.closest('[data-zall]')) { S.zsel.clear(); return zonesChanged(); }
+  if (t.closest('[data-zclear]')) { S.zsel.clear(); $('#zpanel').hidden = true; return zonesChanged(); }
+  if (!t.closest('#zpanel')) { const zp = $('#zpanel'); if (zp && !zp.hidden) zp.hidden = true; }
   const rf = t.closest('[data-rf]'); if (rf) { S.rf = rf.dataset.rf; S.nR = 25; return renderRiders(); }
   const rx = t.closest('[data-rqx]'); if (rx) { S.rq.riders.delete(rx.dataset.rqx); return renderRq(); }
   const ro = t.closest('[data-rq-order]'); if (ro) { const o = findOrder(ro.dataset.rqOrder); if (o) return openSuspendModal(ridersOf(o), o.order_code); }
   const rr_ = t.closest('[data-rq-rider]'); if (rr_) { const r = findRider(rr_.dataset.rqRider); return openSuspendModal([r], ''); }
-  const ty = t.closest('[data-type]'); if (ty) { document.querySelectorAll('#rqTypes .chip').forEach((c) => c.classList.toggle('on', c === ty)); return; }
+  const du = t.closest('[data-dur]'); if (du) { document.querySelectorAll('#rqDur .chip').forEach((c) => c.classList.toggle('on', c === du)); $('#rqCustom').hidden = du.dataset.dur !== 'custom'; return; }
+  const ty = t.closest('[data-type]'); if (ty) { document.querySelectorAll('#rqTypes .chip').forEach((c) => c.classList.toggle('on', c === ty)); $('#rqDurBox').hidden = ty.dataset.type !== 'SUSPEND'; return; }
   const rs = t.closest('[data-reason]'); if (rs) { document.querySelectorAll('#rqReasons .chip').forEach((c) => c.classList.toggle('on', c === rs)); return; }
   const sg = t.closest('[data-sug]'); if (sg) { $('#rqRid').value = sg.dataset.sug + ' - ' + sg.dataset.n; $('#rqRid').dataset.id = sg.dataset.sug; $('#rqSug').innerHTML = ''; return; }
   const dk = t.closest('#dock button'); if (dk) return showView(dk.dataset.v);
   switch (t.id) {
     case 'hybridBtn': S.hybrid = !S.hybrid; S.nD = 25; return renderOrders();
-    case 'staleBtn': S.showStale = !S.showStale; S.nD = 25; return renderOrders();
-    case 'delBtn': S.delOnly = !S.delOnly; S.nD = 25; return renderOrders();
     case 'selAll': { const rows = orderRows(), all = rows.every((o) => S.sel.has(o.order_code)); rows.forEach((o) => (all ? S.sel.delete(o.order_code) : S.sel.add(o.order_code))); return renderOrders(); }
     case 'dMore': S.nD += 25; return renderOrders();
     case 'rMore': S.nR += 25; return renderRiders();
@@ -602,7 +627,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset && t.dataset.rqc) { const r = S.rq.cands.find((x) => x.rider_id === t.dataset.rqc); if (r) { if (t.checked) S.rq.riders.set(r.rider_id, r); else S.rq.riders.delete(r.rider_id); renderRq(); } return; }
   if (t.dataset && t.dataset.sel) { if (t.checked) S.sel.add(t.dataset.sel); else S.sel.delete(t.dataset.sel); const n = S.sel.size; $('#fab').hidden = n === 0; $('#fabCopy').textContent = 'COPY SELECTED (' + n + ')'; $('#fabWa').textContent = 'WHATSAPP OFFICE (' + n + ')'; return; }
-  if (t.id === 'zoneSel') { S.zone = t.value; ls.set('tc_zone', S.zone); S.nD = 25; S.nR = 25; renderAll(); }
+  if (t.dataset && t.dataset.zchk) { if (t.checked) S.zsel.add(String(t.dataset.zchk)); else S.zsel.delete(String(t.dataset.zchk)); zonesChanged(); }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') onQ();
