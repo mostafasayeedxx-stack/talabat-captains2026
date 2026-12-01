@@ -146,7 +146,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const PORTAL_VER = '69.6.0';
+const PORTAL_VER = '69.7.0';
 const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -172,12 +172,12 @@ function chime() { try { const a = chime.a || (chime.a = new (window.AudioContex
 
 // ---------------------------------------------------------------- caches: localStorage (first paint < 50ms) + IndexedDB (photos, 15 minute GC)
 const LSC = {
-  read() { try { return JSON.parse(localStorage.getItem('tc_cache') || 'null'); } catch (_) { return null; } },
-  write() { try { localStorage.setItem('tc_cache', JSON.stringify({ t: S.lastOk, live: S.live })); } catch (_) { try { localStorage.removeItem('tc_cache'); } catch (__) {} } }
+  read() { try { return JSON.parse(localStorage.getItem('tc_cache-v697') || 'null'); } catch (_) { return null; } },
+  write() { try { localStorage.setItem('tc_cache-v697', JSON.stringify({ t: S.lastOk, live: JSON.parse(JSON.stringify(S.live || {}), (k, v) => (/delay|late|due_at/i.test(k) ? undefined : v)) })); } catch (_) { try { localStorage.removeItem('tc_cache-v697'); } catch (__) {} } }
 };
 const IDB = (() => {
   let db = null; const mem = new Map();
-  const open = () => new Promise((res) => { if (db || !window.indexedDB) return res(db); try { const r = indexedDB.open('tc', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv', { keyPath: 'k' }); r.onsuccess = () => { db = r.result; res(db); }; r.onerror = () => res(null); } catch (_) { res(null); } });
+  const open = () => new Promise((res) => { if (db || !window.indexedDB) return res(db); try { const r = indexedDB.open('tc-v697', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv', { keyPath: 'k' }); r.onsuccess = () => { db = r.result; res(db); }; r.onerror = () => res(null); } catch (_) { res(null); } });
   const tx = async (mode, fn) => { const d = await open(); if (!d) return null; return new Promise((res) => { try { const t = d.transaction('kv', mode), st = t.objectStore('kv'); const r = fn(st); t.oncomplete = () => res(r && r.result !== undefined ? r.result : null); t.onerror = () => res(null); } catch (_) { res(null); } }); };
   return {
     async get(k) { const r = await tx('readonly', (st) => st.get(k)); const v = r ? r.v : mem.get(k); return v === undefined ? null : v; },
@@ -286,7 +286,7 @@ function orderCard(o, sel, dbl) {
   const rs = ridersOf(o), isDbl = rs.some((r) => dbl[r.rider_id] > 1);
   return `<div class="card" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
     <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
-    <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}</div>${rs.map((r) => riderBlock(r)).join('')}
+    <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}${o.vendor_code ? ' <span class="badge">' + esc(o.vendor_code) + '</span>' : ''}${o.branch ? ' <span class="badge">' + esc(o.branch) + '</span>' : ''}</div>${o.cancelled_at ? `<div class="l2"><span class="badge bad">CANCELLED ${esc(fmtDT(o.cancelled_at))}</span></div>` : ''}${rs.map((r) => riderBlock(r)).join('')}
     <div class="l3"><button class="btn sm ghost" data-det="${esc(o.order_code)}">DETAILS</button><button class="btn sm ghost" data-rq-order="${esc(o.order_code)}">REQUEST</button></div></div></div></div>`;
 }
 
@@ -339,9 +339,10 @@ async function photoFor(id) {
   return p;
 }
 const DASH = '\u2014';
+const fmtDT = (v) => { const t = Date.parse(v); return Number.isFinite(t) ? new Date(t).toLocaleString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : String(v || DASH); };
 function riderLine(id) {                                   // zone / status / shift / contract / vehicle - never silently empty
-  const f = riderFull(id), susp = /suspend|block/i.test(f.status), unk = !f.status && !S.riderInfo[id];
-  return `<div class="meta"><span class="badge ${susp ? 'bad' : unk ? '' : 'ok'}">${susp ? 'SUSPENDED' : f.status ? esc(fmtStatus(f.status)) : unk ? 'LOADING...' : 'ACTIVE'}</span>${f.shift ? `<span class="badge ${f.shift === 'ON SHIFT' ? 'blue' : ''}">${f.shift}</span>` : ''}<span class="badge ${f.zone ? '' : 'warn'}">${esc(f.zone || 'NO ZONE / POINT ASSIGNED')}</span>${f.company ? `<span class="badge">${esc(f.company)}</span>` : ''}${f.vehicle ? `<span class="badge">${esc(f.vehicle)}</span>` : ''}</div>`;
+  const f = riderFull(id), susp = !!f.sus || /suspend|block/i.test(f.status), unk = !f.status && !S.riderInfo[id];
+  return `<div class="meta"><span class="badge ${susp ? 'bad' : unk ? '' : 'ok'}">${susp ? 'SUSPENDED' : f.status ? esc(fmtStatus(f.status)) : unk ? 'LOADING...' : 'ACTIVE'}</span>${f.shift ? `<span class="badge ${f.shift === 'ON SHIFT' ? 'blue' : ''}">${f.shift}</span>` : ''}<span class="badge ${f.zone ? '' : 'warn'}">${esc(f.zone || 'NO ZONE / POINT ASSIGNED')}</span>${f.company ? `<span class="badge">${esc(f.company)}</span>` : ''}${f.vehicle ? `<span class="badge">${esc(f.vehicle)}</span>` : ''}</div>${f.sus ? `<div class="log"><div><b>STARTS ON</b> ${esc(fmtDT(f.sus.starts))}</div><div><b>ENDS ON</b> ${esc(fmtDT(f.sus.ends))}</div><div><b>COMMENT</b> ${esc(f.sus.comment || DASH)}</div></div>` : ''}`;
 }
 function riderCard(r) {
   const id = String(r.rider_id || ''); if (id) S.riderHints[id] = { ...(S.riderHints[id] || {}), ...r };
@@ -366,7 +367,8 @@ const enrichVisible = () => enrichRiders([...document.querySelectorAll('[data-av
 function riderFull(id) {                                 // merge: /rpc answer first, then the card / result that opened the modal, then the live roster
   const srcs = [S.riderInfo[id], S.riderHints[id], (live().riders || {})[id], (S.resRiders || {})[id]].filter(Boolean);
   const pick = (...keys) => { for (const o of srcs) for (const k of keys) { const v = o[k]; if (v != null && String(v).trim() !== '') return String(v).trim(); } return ''; };
-  return { id, name: pick('rider_name', 'full_name', 'name'), status: pick('status', 'contract_status', 'state', 'delivery_status'), phone: pick('rider_phone', 'phone_number', 'phone'), zone: pick('zone', 'city_name', 'starting_point'),
+  const sus = (srcs.map((o) => (Array.isArray(o.suspensions) ? o.suspensions[0] : null)).find(Boolean)) || null, sps = srcs.map((o) => (Array.isArray(o.starting_points) ? o.starting_points : null)).find((x) => x && x.length) || [];
+  return { sus, id, name: pick('rider_name', 'full_name', 'name'), status: pick('status', 'contract_status', 'state', 'delivery_status'), phone: pick('rider_phone', 'phone_number', 'phone'), zone: pick('zone', 'starting_point') || sps.map((x) => x.name).filter(Boolean).join(', ') || pick('city_name'),
     shift: (() => { const lr = (live().riders || {})[id]; return lr && lr.on_shift !== undefined ? (lr.on_shift ? 'ON SHIFT' : 'OFF SHIFT') : ''; })(), company: pick('contract_name', 'company_name'), vehicle: [pick('vehicle_number', 'plate_number'), pick('batch_number') ? 'BATCH ' + pick('batch_number') : ''].filter(Boolean).join(' / ') };
 }
 function renderRiderModal(id) {
@@ -374,7 +376,7 @@ function renderRiderModal(id) {
   const r = riderFull(id), p = photoOf(id);
   const f = (k, v, mono) => `<div class="f"><span>${k}</span><b class="${mono ? 'ltr mono' : ''}">${esc(v || DASH)}</b></div>`;
   $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo ${p ? '' : 'load'}" id="pmPhoto" style="width:160px;height:160px">${p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET}</div>
-    <h3 style="text-align:center;margin:6px 0">${esc(r.name || DASH)}</h3>${f('RIDER ID', id, true)}${f('STATUS', r.status ? fmtStatus(r.status) : '')}${f('PHONE', r.phone, true)}${f('SHIFT', r.shift)}${f('ZONE / CITY', r.zone || 'NO ZONE / POINT ASSIGNED')}${f('COMPANY / CONTRACT', r.company)}${f('VEHICLE / PLATE / BATCH', r.vehicle)}
+    <h3 style="text-align:center;margin:6px 0">${esc(r.name || DASH)}</h3>${f('RIDER ID', id, true)}${f('STATUS', r.status ? fmtStatus(r.status) : '')}${f('PHONE', r.phone, true)}${f('SHIFT', r.shift)}${f('ZONE / CITY', r.zone || 'NO ZONE / POINT ASSIGNED')}${f('COMPANY / CONTRACT', r.company)}${f('VEHICLE / PLATE / BATCH', r.vehicle)}${r.sus ? f('SUSPENDED - STARTS ON', fmtDT(r.sus.starts)) + f('ENDS ON', fmtDT(r.sus.ends)) + f('COMMENT', r.sus.comment) : ''}
     <div class="l3" style="margin-top:10px">${r.phone ? `<a class="btn ok" style="flex:1" href="tel:${esc(r.phone)}">CALL</a>` : ''}<button class="btn" style="flex:1" data-rq-rider="${esc(id)}">REQUEST</button><button class="btn ghost" style="flex:1" data-close="1">CLOSE</button></div></div>`;
 }
 async function openRiderModal(id) {
@@ -414,11 +416,11 @@ function liveLookup(code, signal) {
     }).catch(() => fin(reject, new Error('net')));
   });
 }
-const riderOut = (r) => ({ status: r.status || '', phone_number: r.phone_number || r.phone || '', city_name: r.city_name || '', starting_point: r.starting_point || '', company_name: r.company_name || '', vehicle_number: r.vehicle_number || '', plate_number: r.plate_number || '', batch_number: r.batch_number || '', full_name: r.full_name || '', zone: r.zone || '', previous: !!r.previous, rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
+const riderOut = (r) => ({ suspensions: Array.isArray(r.suspensions) ? r.suspensions : [], starting_points: Array.isArray(r.starting_points) ? r.starting_points : [], roles: Array.isArray(r.roles) ? r.roles : [], no_point: !!r.no_point, status: r.status || '', phone_number: r.phone_number || r.phone || '', city_name: r.city_name || '', starting_point: r.starting_point || '', company_name: r.company_name || '', vehicle_number: r.vehicle_number || '', plate_number: r.plate_number || '', batch_number: r.batch_number || '', full_name: r.full_name || '', zone: r.zone || '', previous: !!r.previous, rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
-  if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
-  if (d.rider) out.riders.push(riderOut(d.rider));
+  if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ cancelled_at: d.order.cancelled_at || '', vendor_code: d.order.vendor_code || '', branch: d.order.branch || '', order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
+  if (d.rider) { (d.riders && d.riders.length ? d.riders : [d.rider]).forEach((x) => out.riders.push(riderOut(x))); }
   out.riders.forEach((r) => { if (r.photo_base64) S.photos[r.rider_id] = r.photo_base64; });
   return out;
 }
@@ -498,7 +500,7 @@ function renderReqs() {
 setInterval(() => { document.querySelectorAll('[data-exec]').forEach((e) => { e.textContent = 'EXECUTES IN ' + mmss(+e.dataset.exec - Date.now()); }); }, 1000);
 // ---- request flow: 1..n riders (chips), order code -> checklist of its riders, one reusable modal
 S.rq = { riders: new Map(), order_code: '', cands: [] };
-const candOut = (r) => ({ rider_id: String(r.rider_id || ''), rider_name: r.rider_name || '', rider_phone: r.rider_phone || '', zone: r.zone || '', status: r.delivery_status || r.status || '', previous: !!r.previous });
+const candOut = (r) => ({ roles: r.roles || [], rider_id: String(r.rider_id || ''), rider_name: r.rider_name || '', rider_phone: r.rider_phone || '', zone: r.zone || '', status: r.delivery_status || r.status || '', previous: !!r.previous });
 function openSuspendModal(riders, order_code) {            // used by order search, card DETAILS and the riders list
   S.rq = { riders: new Map(), order_code: order_code || '', cands: [] };
   (riders || []).map(candOut).filter((r) => r.rider_id).forEach((r) => { S.rq.riders.set(r.rider_id, r); if (order_code) S.rq.cands.push(r); });
@@ -516,7 +518,7 @@ function reqSheet() {
 function renderRq() {
   const ch = $('#rqChips'), li = $('#rqList'); if (!ch) return;
   ch.innerHTML = [...S.rq.riders.values()].map((r) => `<button class="chip on" data-rqx="${esc(r.rider_id)}">${esc(r.rider_name || '')} <span class="ltr mono">${esc(r.rider_id)}</span> x</button>`).join('');
-  li.innerHTML = S.rq.cands.length ? `<div class="sec"><span>ORDER #${esc(S.rq.order_code)} - RIDERS</span><button class="mini" id="rqAll">SELECT ALL</button></div>` + S.rq.cands.map((r) => `<label class="f" style="cursor:pointer"><span><input type="checkbox" data-rqc="${esc(r.rider_id)}" ${S.rq.riders.has(r.rider_id) ? 'checked' : ''}> ${esc(r.rider_name || '-')} <span class="ltr mono">${esc(r.rider_id)}</span></span><b>${esc(r.rider_phone || '')} ${r.zone ? '- ' + esc(r.zone) : ''} ${r.status ? '- ' + esc(fmtStatus(r.status)) : ''} ${r.previous ? '- PREVIOUS' : '- ASSIGNED'}</b></label>`).join('') : '';
+  li.innerHTML = S.rq.cands.length ? `<div class="sec"><span>ORDER #${esc(S.rq.order_code)} - RIDERS</span><button class="mini" id="rqAll">SELECT ALL</button></div>` + S.rq.cands.map((r) => `<label class="f" style="cursor:pointer"><span><input type="checkbox" data-rqc="${esc(r.rider_id)}" ${S.rq.riders.has(r.rider_id) ? 'checked' : ''}> ${esc(r.rider_name || '-')} <span class="ltr mono">${esc(r.rider_id)}</span></span><b>${esc(r.rider_phone || '')} ${r.zone ? '- ' + esc(r.zone) : ''} ${r.status ? '- ' + esc(fmtStatus(r.status)) : ''} ${(r.roles || []).length ? '- ' + esc(r.roles.join(' / ')) : (r.previous ? '- PREVIOUS' : '- ASSIGNED')}</b></label>`).join('') : '';
 }
 async function addRqInput() {
   const v = latin($('#rqRid').dataset.id || $('#rqRid').value).replace(/\s/g, '').replace(/^HF_EG/i, ''), digits = v.replace(/\D/g, ''), info = $('#rqInfo');
@@ -636,14 +638,19 @@ document.addEventListener('input', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 $('#lg').addEventListener('keydown', (e) => { if (e.key === 'Enter') signIn($('#lg').value); });
 function verLt(a, b) { const x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
+const PURGE_RE = /delay|late|v69\.[0-6]/i;
 function cleanStale() {                                  // browsers must never stay stuck on a cached older portal
-  if (!verLt(ls.get('tc_ver'), PORTAL_VER)) return;
-  ls.set('tc_ver', PORTAL_VER);
+  if (!verLt(ls.get('tc_ver'), PORTAL_VER)) return false;
+  try { Object.keys(localStorage).forEach((k) => { if (PURGE_RE.test(k) || (k === 'tc_cache') || (k.startsWith('tc_cache') && !k.endsWith('-v697'))) localStorage.removeItem(k); }); } catch (_) {}
+  try { if (indexedDB.databases) indexedDB.databases().then((ds) => ds.forEach((d) => { if (d.name && d.name !== 'tc-v697') indexedDB.deleteDatabase(d.name); })).catch(() => {}); else indexedDB.deleteDatabase('tc'); } catch (_) {}
   try { if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {}); } catch (_) {}
-  try { if (window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch (_) {}
+  const done = () => { ls.set('tc_ver', PORTAL_VER); if (!sessionStorage.getItem('tc_reloaded')) { try { sessionStorage.setItem('tc_reloaded', '1'); } catch (_) {} location.reload(); } };   // reload exactly once
+  try { if (window.caches) caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.endsWith('-v697')).map((k) => caches.delete(k)))).then(done, done); else done(); } catch (_) { done(); }
+  return true;
 }
 (function init() {
-  cleanStale(); $('#pv').textContent = 'v' + PORTAL_VER;
+  if (cleanStale()) return;
+  $('#pv').textContent = 'v' + PORTAL_VER;
   if (!(window.crypto && crypto.subtle)) { $('#gate').hidden = false; $('#lgErr').textContent = 'OPEN THIS LINK IN A MODERN BROWSER OVER HTTPS'; return; }
   const em = ls.get('tc_email');
   if (em && ls.get('tc_appr') === em) { S.me = { email: em, name: nameFromEmail(em) }; start(); silentCheck(); }
