@@ -276,12 +276,14 @@ function orderRows() {
 }
 function doubles() { const m = {}; allOrders().forEach((o) => (o.riders || []).forEach((r) => { if (r.rider_id) m[r.rider_id] = (m[r.rider_id] || 0) + 1; })); return m; }
 const photoOf = (id) => S.photos[id] || '';
+S.riderHints = {}; S.riderInfo = {}; S.openRider = '';
 const avHtml = (p, id) => (p ? `<img class="av" alt="" data-av="${esc(id || '')}" src="${esc(photoSrc(p))}">` : `<span class="av" data-av="${esc(id || '')}">${HELMET}</span>`);
 const findOrder = (code) => allOrders().find((o) => o.order_code === code) || (S.resOrders || {})[code];
 const findRider = (id) => (live().riders || {})[id] || (S.resRiders || {})[id] || { rider_id: id };
 const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id || o.rider_name ? [{ rider_id: o.rider_id, rider_name: o.rider_name, rider_phone: o.rider_phone }] : []));
 
 function riderBlock(r, dbl) {
+  if (r && r.rider_id) S.riderHints[r.rider_id] = { ...(S.riderHints[r.rider_id] || {}), ...r };
   const ph = intl(r.rider_phone);
   return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
     <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
@@ -346,7 +348,7 @@ function renderAll() { renderStrip(); renderZoneSel(); renderKpi(); renderOrders
 
 // ---------------------------------------------------------------- details / rider photo on demand
 function openSheet(html) { $('#sheet').innerHTML = '<div class="shade" data-close="1"></div><div class="sheet">' + html + '</div>'; }
-function closeSheet() { $('#sheet').innerHTML = ''; }
+function closeSheet() { S.openRider = ''; $('#sheet').innerHTML = ''; }
 async function photoFor(id) {
   if (photoOf(id)) return photoOf(id);
   const c = await IDB.get('p:' + id); if (c) return c;
@@ -354,21 +356,34 @@ async function photoFor(id) {
   if (p) { S.photos[id] = p; await IDB.set('p:' + id, p); }
   return p;
 }
-async function photoModal(id) {
-  const r = (live().riders || {})[id] || { rider_id: id };
-  const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
-  $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo load" id="pmPhoto" style="width:160px;height:160px">${HELMET}</div><h3 style="text-align:center;margin:6px 0">${esc(r.rider_name || '-')}</h3>${f('PHONE', r.rider_phone)}${f('ROOSTER ID', id)}<button class="btn ghost" style="width:100%;margin-top:8px" data-close="1">CLOSE</button></div>`;
-  const p = photoOf(id) || await photoFor(id), el = $('#pmPhoto'); if (!el) return;
-  el.classList.remove('load'); el.innerHTML = p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET;
+const DASH = '\u2014';
+function riderFull(id) {                                 // merge: /rpc answer first, then the card / result that opened the modal, then the live roster
+  const srcs = [S.riderInfo[id], S.riderHints[id], (live().riders || {})[id], (S.resRiders || {})[id]].filter(Boolean);
+  const pick = (...keys) => { for (const o of srcs) for (const k of keys) { const v = o[k]; if (v != null && String(v).trim() !== '') return String(v).trim(); } return ''; };
+  return { id, name: pick('rider_name', 'full_name', 'name'), status: pick('status', 'contract_status', 'state', 'delivery_status'), phone: pick('rider_phone', 'phone_number', 'phone'), zone: pick('zone', 'city_name', 'starting_point'),
+    company: pick('contract_name', 'company_name'), vehicle: [pick('vehicle_number', 'plate_number'), pick('batch_number') ? 'BATCH ' + pick('batch_number') : ''].filter(Boolean).join(' / ') };
 }
-async function riderSheet(id) {
-  const r = (live().riders || {})[id] || { rider_id: id };
-  const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
-  openSheet(`<div class="photo load" id="shPhoto">${HELMET}</div><h3 style="text-align:center">${esc(r.rider_name || '-')}</h3>${f('RIDER ID', id)}${f('STATUS', fmtStatus(r.state || r.status))}${f('PHONE', r.rider_phone)}
-    <div class="l3" style="margin-top:10px">${r.rider_phone ? `<a class="btn ok" style="flex:1" href="tel:${esc(r.rider_phone)}">CALL</a>` : ''}<button class="btn" style="flex:1" data-rq-rider="${esc(id)}">REQUEST</button><button class="btn ghost" style="flex:1" data-close="1">CLOSE</button></div>`);
-  const p = await photoFor(id); const el = $('#shPhoto'); if (!el) return;
-  el.classList.remove('load'); el.innerHTML = p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET;
+function renderRiderModal(id) {
+  if (S.openRider !== id) return;
+  const r = riderFull(id), p = photoOf(id);
+  const f = (k, v, mono) => `<div class="f"><span>${k}</span><b class="${mono ? 'ltr mono' : ''}">${esc(v || DASH)}</b></div>`;
+  $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo ${p ? '' : 'load'}" id="pmPhoto" style="width:160px;height:160px">${p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET}</div>
+    <h3 style="text-align:center;margin:6px 0">${esc(r.name || DASH)}</h3>${f('RIDER ID', id, true)}${f('STATUS', r.status ? fmtStatus(r.status) : '')}${f('PHONE', r.phone, true)}${f('ZONE / CITY', r.zone)}${f('COMPANY / CONTRACT', r.company)}${f('VEHICLE / PLATE / BATCH', r.vehicle)}
+    <div class="l3" style="margin-top:10px">${r.phone ? `<a class="btn ok" style="flex:1" href="tel:${esc(r.phone)}">CALL</a>` : ''}<button class="btn" style="flex:1" data-rq-rider="${esc(id)}">REQUEST</button><button class="btn ghost" style="flex:1" data-close="1">CLOSE</button></div></div>`;
 }
+async function openRiderModal(id) {
+  id = String(id); S.openRider = id; renderRiderModal(id);                      // open at once with whatever is already known
+  const p0 = photoOf(id) || (await IDB.get('p:' + id)); if (p0 && !photoOf(id)) S.photos[id] = p0;
+  renderRiderModal(id);
+  try {                                                                          // enrichment: when the /rpc answer lands the open modal is re-rendered
+    const res = await liveLookup('R:' + id), rd = (res.data || {}).rider || {};
+    S.riderInfo[id] = { ...riderOut(rd), rider_name: rd.rider_name || rd.name || rd.full_name || '', rider_phone: rd.rider_phone || rd.phone_number || rd.phone || '' };
+    const ph = rd.photo_base64 || rd.photo; if (ph) { S.photos[id] = ph; IDB.set('p:' + id, ph); }
+    renderRiderModal(id);
+  } catch (_) { /* the modal keeps the fields it already has */ }
+}
+const photoModal = (id) => openRiderModal(id);
+const riderSheet = (id) => openRiderModal(id);
 function orderSheet(code) {
   const o = allOrders().find((x) => x.order_code === code); if (!o) return;
   const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
@@ -393,7 +408,7 @@ function liveLookup(code, signal) {
     }).catch(() => fin(reject, new Error('net')));
   });
 }
-const riderOut = (r) => ({ zone: r.zone || '', previous: !!r.previous, rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
+const riderOut = (r) => ({ status: r.status || '', phone_number: r.phone_number || r.phone || '', city_name: r.city_name || '', starting_point: r.starting_point || '', company_name: r.company_name || '', vehicle_number: r.vehicle_number || '', plate_number: r.plate_number || '', batch_number: r.batch_number || '', full_name: r.full_name || '', zone: r.zone || '', previous: !!r.previous, rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
   if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
@@ -412,6 +427,7 @@ function localSearch(n) {
 function renderResults(res, pending) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   S.resOrders = S.resOrders || {}; S.resRiders = S.resRiders || {}; (res.orders || []).forEach((o) => { S.resOrders[o.order_code] = o; }); (res.riders || []).forEach((r) => { S.resRiders[r.rider_id] = r; });
+  (res.riders || []).forEach((x) => { if (x.rider_id) S.riderHints[x.rider_id] = { ...(S.riderHints[x.rider_id] || {}), ...x }; });
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
   const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id), x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div></div></div></div>`).join('');
   box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? '<div class="empty">NO RESULTS</div>' : '');
