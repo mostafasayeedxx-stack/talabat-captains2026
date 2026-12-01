@@ -95,6 +95,8 @@ a.btn{display:inline-flex;align-items:center;justify-content:center;text-decorat
 .rr{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0}.rr .rt{flex:1;min-width:0}.rr .rt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rr .rt small{color:var(--mut);font-family:var(--mono)}
 .mini{background:var(--card2);border:1px solid var(--bd);border-radius:7px;padding:5px 8px;font:700 11px var(--mono);cursor:pointer;color:var(--tx);text-decoration:none;display:inline-flex;align-items:center}
 .acts{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+.pm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:56;width:min(340px,92vw);background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:16px;max-height:90dvh;overflow:auto}
+.pm .photo{margin-bottom:6px}
 .sig{text-align:center;color:var(--mut);font-weight:300;font-size:11.5px;padding:12px 0 4px}
 html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 </style>
@@ -135,7 +137,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const KEY = 'bfV0bqb1LKkcKTdULwzFyIOY', SALT = 'vGmNO+ZzR6qOZ6BvxBB7Ug==', ITER = Number('20000') || 20000, BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
+const KEY = '3EfY4Nz5jFMm7kh2L994KO5R', SALT = 'x1xJhrjbZzXDLYu7IuHXUw==', ITER = Number('20000') || 20000, BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -263,12 +265,12 @@ function orderRows() {
 }
 function doubles() { const m = {}; allOrders().forEach((o) => (o.riders || []).forEach((r) => { if (r.rider_id) m[r.rider_id] = (m[r.rider_id] || 0) + 1; })); return m; }
 const photoOf = (id) => S.photos[id] || '';
-const avHtml = (p) => (p ? `<img class="av" alt="" src="${esc(photoSrc(p))}">` : `<span class="av">${HELMET}</span>`);
+const avHtml = (p, id) => (p ? `<img class="av" alt="" data-av="${esc(id || '')}" src="${esc(photoSrc(p))}">` : `<span class="av" data-av="${esc(id || '')}">${HELMET}</span>`);
 const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id || o.rider_name ? [{ rider_id: o.rider_id, rider_name: o.rider_name, rider_phone: o.rider_phone }] : []));
 
 function riderBlock(r, dbl) {
   const ph = intl(r.rider_phone);
-  return `<div class="rr">${avHtml(photoOf(r.rider_id))}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
+  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
     <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
 }
 function orderCard(o, sel, dbl) {
@@ -304,7 +306,7 @@ function renderRiders() {
   const rows = riderRows(), part = rows.slice(0, S.nR);
   $('#rCount').textContent = rows.length;
   $('#rChips').innerHTML = [['ALL', 'ALL'], ['ON ORDER', 'ON ORDER'], ['DOUBLE', 'دبل أوردر'], ['BREAK', 'BREAK']].map(([k, t]) => `<button class="chip ${S.rf === k ? 'on' : ''}" data-rf="${k}">${t}</button>`).join('');
-  $('#rList').innerHTML = part.map((r) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(r.rider_id)}" style="cursor:pointer">${avHtml(photoOf(r.rider_id))}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id)}</small></div><span class="badge blue">${esc(fmtStatus(r.state || r.status))}</span>${r.dbl ? '<span class="badge warn">دبل أوردر</span>' : ''}</div>
+  $('#rList').innerHTML = part.map((r) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(r.rider_id)}" style="cursor:pointer">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id)}</small></div><span class="badge blue">${esc(fmtStatus(r.state || r.status))}</span>${r.dbl ? '<span class="badge warn">دبل أوردر</span>' : ''}</div>
     <div class="acts">${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>` : ''}<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button></div></div></div></div>`).join('') || '<div class="empty">NO RIDERS</div>';
   $('#rMore').hidden = part.length >= rows.length; $('#rMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
 }
@@ -327,6 +329,13 @@ async function photoFor(id) {
   if (p) { S.photos[id] = p; await IDB.set('p:' + id, p); }
   return p;
 }
+async function photoModal(id) {
+  const r = (live().riders || {})[id] || { rider_id: id };
+  const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
+  $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo load" id="pmPhoto" style="width:160px;height:160px">${HELMET}</div><h3 style="text-align:center;margin:6px 0">${esc(r.rider_name || '-')}</h3>${f('PHONE', r.rider_phone)}${f('ROOSTER ID', id)}${f('NATIONAL ID', r.national_id)}<button class="btn ghost" style="width:100%;margin-top:8px" data-close="1">CLOSE</button></div>`;
+  const p = photoOf(id) || await photoFor(id), el = $('#pmPhoto'); if (!el) return;
+  el.classList.remove('load'); el.innerHTML = p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET;
+}
 async function riderSheet(id) {
   const r = (live().riders || {})[id] || { rider_id: id };
   const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
@@ -344,17 +353,17 @@ function orderSheet(code) {
 
 // ---------------------------------------------------------------- live lookups: Firebase RPC (/rpc/{id} -> /rpc/{id}/res), bridge as the fallback, 6s graceful timeout
 async function liveLookup(code, signal) {
-  const c = String(code), id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), end = Date.now() + 6000;
+  const c = String(code), q = c.replace(/\D/g, ''), t = Date.now(), end = t + 6000;
   try {
-    await fb('/rpc/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c, t: Date.now() }) }, 4000);
+    await fb('/lookup_req/' + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t }) }, 4000);
     while (Date.now() < end) {
       if (signal && signal.aborted) throw new Error('abort');
       await sleep(350);
-      const r = await fb('/rpc/' + id + '/res', null, 3000);
-      if (r) { fb('/rpc/' + id, { method: 'DELETE' }, 3000).catch(() => {}); if (!r.found) throw new Error('nf'); return r; }
+      const r = await fb('/lookup_res/' + q, null, 3000);
+      if (r && Number(r.t) >= t) { if (!r.found) throw new Error('nf'); return r; }
     }
   } catch (e) { if (e.message === 'nf' || e.message === 'abort') throw e; }
-  const first = await bridge({ action: 'request', code: c }, 5000);       // fallback: the Apps Script relay
+  const first = await bridge({ action: 'request', code: c }, 5000);       // fallback: the bridge relay
   let r = first;
   while (!(r && r.status === 'ready') && Date.now() < end + 3000) { if (signal && signal.aborted) throw new Error('abort'); await sleep(500); r = await bridge({ action: 'result', code: c }, 4000); }
   if (!(r && r.data)) throw new Error('timeout');
@@ -371,7 +380,7 @@ function localSearch(n) {
 function renderResults(res, pending) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
-  const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id))}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div></div></div></div>`).join('');
+  const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id), x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div></div></div></div>`).join('');
   box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? '<div class="empty">NO RESULTS</div>' : '');
 }
 async function runSearch() {
@@ -469,6 +478,7 @@ document.addEventListener('click', (e) => {
   if (t.id === 'lgGo') return signIn($('#lg').value);
   if (t.id === 'lgBack') return gate(loginHtml);
   if (t.closest('[data-close]')) return closeSheet();
+  const av = t.closest('[data-av]'); if (av && av.dataset.av) { e.preventDefault(); return photoModal(av.dataset.av); }
   const cp = t.closest('[data-cp]'); if (cp) { copyText(cp.dataset.cp).then(() => toast('COPIED')); return; }
   const d = t.closest('[data-det]'); if (d) return orderSheet(d.dataset.det);
   const o = t.closest('[data-open]'); if (o && o.dataset.open) return riderSheet(o.dataset.open);
@@ -500,6 +510,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'q') onQ();
   if (e.target.id === 'rqRid') { const v = latin(e.target.value).toLowerCase(); delete e.target.dataset.id; const rs = Object.values(live().riders || {}); const hits = v.length >= 2 ? rs.filter((r) => r.rider_id.startsWith(v) || String(r.rider_name || '').toLowerCase().includes(v)).slice(0, 5) : []; $('#rqSug').innerHTML = hits.map((r) => `<button class="chip" data-sug="${esc(r.rider_id)}" data-n="${esc(r.rider_name)}">${esc(r.rider_id)} - ${esc(r.rider_name)}</button>`).join(''); }
 });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 $('#lg').addEventListener('keydown', (e) => { if (e.key === 'Enter') signIn($('#lg').value); });
 (function init() {
   if (!(window.crypto && crypto.subtle)) { $('#gate').hidden = false; $('#lgErr').textContent = 'OPEN THIS LINK IN A MODERN BROWSER OVER HTTPS'; return; }
