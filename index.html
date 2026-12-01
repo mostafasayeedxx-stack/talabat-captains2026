@@ -7,8 +7,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex,nofollow">
 <title>Talabat Fleet Cockpit</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Talabat%20Fleet%20Cockpit%22%2C%22short_name%22%3A%22Fleet%20Cockpit%22%2C%22start_url%22%3A%22.%22%2C%22scope%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230f1013%22%2C%22theme_color%22%3A%22%230f1013%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage/svg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A//www.w3.org/2000/svg%2522%2520viewBox%253D%25220%25200%252064%252064%2522%253E%253Crect%2520width%253D%252264%2522%2520height%253D%252264%2522%2520rx%253D%252216%2522%2520fill%253D%2522%2523fff%2522/%253E%253Cg%2520fill%253D%2522none%2522%2520stroke%253D%2522%2523FF5A00%2522%2520stroke-width%253D%25225%2522%2520stroke-linecap%253D%2522round%2522%2520stroke-linejoin%253D%2522round%2522%253E%253Ccircle%2520cx%253D%252217%2522%2520cy%253D%252244%2522%2520r%253D%25228%2522/%253E%253Ccircle%2520cx%253D%252247%2522%2520cy%253D%252244%2522%2520r%253D%25228%2522/%253E%253Cpath%2520d%253D%2522M17%252044l11-12h12l7%252012%2522/%253E%253Cpath%2520d%253D%2522M40%252032l4-11h6%2522/%253E%253C/g%253E%253Crect%2520x%253D%25228%2522%2520y%253D%252214%2522%2520width%253D%252218%2522%2520height%253D%252213%2522%2520rx%253D%25223%2522%2520fill%253D%2522%2523FF5A00%2522/%253E%253C/svg%253E%22%2C%22sizes%22%3A%22any%22%2C%22type%22%3A%22image/svg%2Bxml%22%2C%22purpose%22%3A%22any%22%7D%5D%7D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23fff'/%3E%3Cg fill='none' stroke='%23FF5A00' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='17' cy='44' r='8'/%3E%3Ccircle cx='47' cy='44' r='8'/%3E%3Cpath d='M17 44l11-12h12l7 12'/%3E%3Cpath d='M40 32l4-11h6'/%3E%3C/g%3E%3Crect x='8' y='14' width='18' height='13' rx='3' fill='%23FF5A00'/%3E%3C/svg%3E">
 <style>
@@ -129,7 +128,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
   <section id="v-riders" hidden><div class="chips" id="rChips"></div>
     <div class="sec"><span>ACTIVE RIDERS</span><span class="badge" id="rCount">0</span></div><div id="rList"></div><button class="btn ghost more" id="rMore" hidden>LOAD MORE</button></section>
   <section id="v-susp" hidden><div class="sec"><span>REQUESTS</span><button class="btn sm" id="newReq">NEW REQUEST</button></div><div id="sList" class="tl"></div></section>
-  <footer class="sig"><span class="sig-en">Developed by Mustafa ElMohsen</span><span class="sig-ar">تطوير: Mustafa ElMohsen</span></footer>
+  <footer class="sig"><div class="mono" style="font-size:11px" id="pv"></div><span class="sig-en">Developed by Mustafa ElMohsen</span><span class="sig-ar">تطوير: Mustafa ElMohsen</span></footer>
   <div class="dock" id="dock"><button data-v="orders" class="on">ORDERS<span class="nb" id="nbDelay" hidden></span></button><button data-v="riders">RIDERS</button><button data-v="susp">SUSPENSION<span class="nb" id="nbSusp" hidden></span></button></div>
   <div class="fab" id="fab" hidden><button class="btn" id="fabCopy">COPY SELECTED (0)</button><button class="btn ok" id="fabWa">WHATSAPP OFFICE (0)</button></div>
 </div>
@@ -137,7 +136,8 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const KEY = '3EfY4Nz5jFMm7kh2L994KO5R', SALT = 'x1xJhrjbZzXDLYu7IuHXUw==', ITER = Number('20000') || 20000, BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
+const PORTAL_VER = '69.4.0';
+const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -208,11 +208,7 @@ async function pollLive(force) { if (!force && Date.now() - S.lastEvt < 8000) re
 async function loadPhotos() { try { const p = await fb('/rider_photos', null, 15000); if (p && typeof p === 'object') { Object.assign(S.photos, p); scheduleRender(); } } catch (_) {} }
 
 // ---------------------------------------------------------------- encrypted captains roster (fleet_index.json on GitHub Pages)
-const keys = new Map();
-async function aesKey(salt, iter) { const id = salt + '|' + iter; if (keys.has(id)) return keys.get(id); const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(KEY), 'PBKDF2', false, ['deriveBits']); const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64(salt), iterations: iter, hash: 'SHA-256' }, base, 512)); const k = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['decrypt']); keys.set(id, k); return k; }
-async function gunzip(u8) { const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(u8); w.close(); return new Uint8Array(await new Response(ds.readable).arrayBuffer()); }
-async function openEnv(text) { const e = JSON.parse(text), u = b64(e.d); let pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, await aesKey(e.s || SALT, e.i || ITER), u.slice(12))); if (pt[0] === 0x1f && pt[1] === 0x8b) pt = await gunzip(pt); return JSON.parse(new TextDecoder().decode(pt)); }
-async function getFleet() { try { const r = await fetch('fleet_index.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('http'); const j = await openEnv(await r.text()); IDB.set('fleet', j); return j; } catch (_) { return null; } }
+async function getCaptains() { try { const c = await fb('/captains', null, 7000); return c ? Object.values(c).filter((x) => x && x.email) : []; } catch (_) { return null; } }
 async function bridge(body, ms) {
   if (!BRIDGE) throw new Error('no-bridge');
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 6000);
@@ -227,10 +223,8 @@ async function signIn(email) {
   $('#lgErr').textContent = '';
   email = latin(email).trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('#lgErr').textContent = 'ENTER A VALID EMAIL'; return; }
-  const fleet = await getFleet();
-  if (fleet) {
-    S.fleet = fleet;
-    const caps = Object.values(fleet.captains || {}).filter((c) => !c.del);
+  const caps = await getCaptains();
+  if (caps) {
     if (caps.length && !caps.some((c) => c.on !== 0 && String(c.email || '').toLowerCase() === email)) { $('#lgErr').textContent = 'THIS EMAIL IS NOT REGISTERED'; return; }
     const cap = caps.find((c) => String(c.email || '').toLowerCase() === email);
     S.me = { email, name: (cap && cap.name) || nameFromEmail(email) };
@@ -325,14 +319,14 @@ function closeSheet() { $('#sheet').innerHTML = ''; }
 async function photoFor(id) {
   if (photoOf(id)) return photoOf(id);
   const c = await IDB.get('p:' + id); if (c) return c;
-  let p = ''; try { const j = await liveLookup('R:' + id); p = (j.rider && j.rider.photo_base64) || ''; } catch (_) { p = ''; }
+  let p = ''; try { const o = lookupOut(await liveLookup('R:' + id)); p = (o.riders[0] && o.riders[0].photo_base64) || ''; } catch (_) { p = ''; }
   if (p) { S.photos[id] = p; await IDB.set('p:' + id, p); }
   return p;
 }
 async function photoModal(id) {
   const r = (live().riders || {})[id] || { rider_id: id };
   const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
-  $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo load" id="pmPhoto" style="width:160px;height:160px">${HELMET}</div><h3 style="text-align:center;margin:6px 0">${esc(r.rider_name || '-')}</h3>${f('PHONE', r.rider_phone)}${f('ROOSTER ID', id)}${f('NATIONAL ID', r.national_id)}<button class="btn ghost" style="width:100%;margin-top:8px" data-close="1">CLOSE</button></div>`;
+  $('#sheet').innerHTML = `<div class="shade" data-close="1"></div><div class="pm"><div class="photo load" id="pmPhoto" style="width:160px;height:160px">${HELMET}</div><h3 style="text-align:center;margin:6px 0">${esc(r.rider_name || '-')}</h3>${f('PHONE', r.rider_phone)}${f('ROOSTER ID', id)}<button class="btn ghost" style="width:100%;margin-top:8px" data-close="1">CLOSE</button></div>`;
   const p = photoOf(id) || await photoFor(id), el = $('#pmPhoto'); if (!el) return;
   el.classList.remove('load'); el.innerHTML = p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET;
 }
@@ -352,22 +346,29 @@ function orderSheet(code) {
 }
 
 // ---------------------------------------------------------------- live lookups: Firebase RPC (/rpc/{id} -> /rpc/{id}/res), bridge as the fallback, 6s graceful timeout
-async function liveLookup(code, signal) {
-  const c = String(code), q = c.replace(/\D/g, ''), t = Date.now(), end = t + 6000;
-  try {
-    await fb('/lookup_req/' + q, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t }) }, 4000);
-    while (Date.now() < end) {
-      if (signal && signal.aborted) throw new Error('abort');
-      await sleep(350);
-      const r = await fb('/lookup_res/' + q, null, 3000);
-      if (r && Number(r.t) >= t) { if (!r.found) throw new Error('nf'); return r; }
-    }
-  } catch (e) { if (e.message === 'nf' || e.message === 'abort') throw e; }
-  const first = await bridge({ action: 'request', code: c }, 5000);       // fallback: the bridge relay
-  let r = first;
-  while (!(r && r.status === 'ready') && Date.now() < end + 3000) { if (signal && signal.aborted) throw new Error('abort'); await sleep(500); r = await bridge({ action: 'result', code: c }, 4000); }
-  if (!(r && r.data)) throw new Error('timeout');
-  const j = JSON.parse(r.data); if (!j.found) throw new Error('nf'); return j;
+const rpcKind = (code) => { const q = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').replace(/\s+/g, ''); return { q, kind: /^\d+$/.test(q) && q.length >= 8 && !/^R:/i.test(code) ? 'order' : 'rider' }; };
+function liveLookup(code, signal) {
+  const { q, kind } = rpcKind(code), id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
+  return new Promise((resolve, reject) => {
+    let done = false, es = null, poll = null, to = null;
+    const fin = (fn, v) => { if (done) return; done = true; clearInterval(poll); clearTimeout(to); try { if (es) es.close(); } catch (_) {} fb('/rpc/' + id, { method: 'DELETE' }, 3000).catch(() => {}); fn(v); };
+    const got = (r) => { if (r && typeof r === 'object' && r.t) fin(r.ok ? resolve : reject, r.ok ? r : new Error(r.err || 'nf')); };
+    if (signal) signal.addEventListener('abort', () => fin(reject, new Error('abort')));
+    to = setTimeout(() => fin(reject, new Error('timeout')), 6500);                 // graceful 6.5s timeout
+    fb('/rpc/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: q, kind, t }) }, 4000).then(() => {
+      if (done) return;
+      try { if (window.EventSource) { es = new EventSource(FB + '/rpc/' + id + '/res.json'); es.addEventListener('put', (e) => { try { got(JSON.parse(e.data).data); } catch (_) {} }); } } catch (_) { es = null; }
+      poll = setInterval(() => { fb('/rpc/' + id + '/res', null, 2500).then(got).catch(() => {}); }, 700);   // fast fallback
+    }).catch(() => fin(reject, new Error('net')));
+  });
+}
+const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '' });
+function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
+  const d = res.data || {}, out = { orders: [], riders: [] };
+  if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
+  if (d.rider) out.riders.push(riderOut(d.rider));
+  out.riders.forEach((r) => { if (r.photo_base64) S.photos[r.rider_id] = r.photo_base64; });
+  return out;
 }
 
 // ---------------------------------------------------------------- dual-track search (250ms debounce, AbortController, Promise.any)
@@ -389,15 +390,17 @@ async function runSearch() {
   if (!raw.trim()) { $('#results').hidden = true; showView(S.view); return; }
   ['orders', 'riders', 'susp'].forEach((v) => { $('#v-' + v).hidden = true; });
   const ac = new AbortController(); S.acAbort = ac;
-  const loc = new Promise((res, rej) => { const r = localSearch(n); (r.orders.length || r.riders.length) ? res({ ...r }) : rej(new Error('none')); });
-  const liveP = n.digits.length >= 6 ? liveLookup(n.digits, ac.signal).then((j) => ({ orders: j.order ? [{ ...j.order, riders: j.order.riders && j.order.riders.length ? j.order.riders : (j.rider ? [j.rider] : []) }] : [], riders: j.rider ? [j.rider] : [] }))
-    : n.digits.length >= 3 && n.digits.length <= 12 ? liveLookup('R:' + n.digits, ac.signal).then((j) => ({ orders: [], riders: j.rider ? [j.rider] : [] })) : Promise.reject(new Error('skip'));
-  renderResults({}, true);
-  let first = null;
-  try { first = await Promise.any([loc, liveP]); } catch (_) { first = null; }
+  const lr = localSearch(n), hasLocal = lr.orders.length || lr.riders.length;
+  const isCode = /^\d{3,}$/.test(n.text.replace(/\s/g, ''));
+  const loc = hasLocal ? Promise.resolve(lr) : Promise.reject(new Error('none'));
+  const fire = raw.trim().length >= 3 && (!hasLocal || isCode);
+  const liveP = fire ? liveLookup(n.text.replace(/\s/g, ''), ac.signal).then(lookupOut) : Promise.reject(new Error('skip'));
+  renderResults(hasLocal ? lr : {}, !hasLocal && fire);
+  let first = hasLocal ? lr : null;
+  try { if (!first) first = await Promise.any([loc, liveP]); } catch (_) { first = null; }
   if (ac.signal.aborted) return;
-  renderResults(first || {}, !first && n.digits.length >= 3);
-  liveP.then((l) => { if (ac.signal.aborted) return; (l.riders || []).forEach((r) => { if (r.photo_base64) S.photos[r.rider_id] = r.photo_base64; }); const so = new Set(), sr = new Set(); const m = { orders: [...(first ? first.orders : []), ...l.orders].filter((x) => !so.has(x.order_code) && so.add(x.order_code)), riders: [...(first ? first.riders : []), ...l.riders].filter((x) => !sr.has(x.rider_id) && sr.add(x.rider_id)) }; renderResults(m, false); })
+  renderResults(first || {}, !first && fire);
+  liveP.then((l) => { if (ac.signal.aborted) return; const so = new Set(), sr = new Set(); const m = { orders: [...(first ? first.orders : []), ...l.orders].filter((x) => !so.has(x.order_code) && so.add(x.order_code)), riders: [...(first ? first.riders : []), ...l.riders].filter((x) => !sr.has(x.rider_id) && sr.add(x.rider_id)) }; renderResults(m, false); })
     .catch(() => { if (!ac.signal.aborted && !first) renderResults({}, false); });
 }
 let qT = null;
@@ -425,20 +428,36 @@ function renderReqs() {
 }
 function reqSheet() {
   openSheet(`<h3>NEW REQUEST</h3><div class="chips" id="rqTypes">${TYPES.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-type="${k}">${t}</button>`).join('')}</div>
-    <input class="in" id="rqRid" placeholder="Rider ID or name" autocomplete="off"><div id="rqSug"></div>
+    <input class="in" id="rqRid" placeholder="Rider ID or order code" autocomplete="off"><div id="rqSug"></div><div id="rqInfo" class="l2" style="min-height:20px"></div>
     <div class="sec"><span>REASON</span></div><div class="chips" id="rqReasons">${REASONS.map((r) => `<button class="chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     <div class="l3"><button class="btn" id="rqGo" style="flex:1">SUBMIT</button><button class="btn ghost" data-close="1">CANCEL</button></div><div class="err" id="rqErr"></div>`);
 }
+S.rq = null;
+async function resolveRq() {
+  const v = latin($('#rqRid').dataset.id || $('#rqRid').value).replace(/\s/g, '').replace(/^HF_EG/i, '');
+  const digits = v.replace(/\D/g, ''), info = $('#rqInfo'); S.rq = null;
+  if (digits.length < 3) { info.textContent = ''; return null; }
+  info.textContent = 'RESOLVING...';
+  try {
+    const o = lookupOut(await liveLookup(digits.length >= 8 ? digits : 'R:' + digits)), r = o.riders[0];
+    if (!r || !r.rider_name) { info.innerHTML = '<span class="badge bad">RIDER NOT FOUND</span>'; return null; }
+    S.rq = { rider_id: r.rider_id, rider_name: r.rider_name, order_code: digits.length >= 8 ? digits : '' };
+    info.innerHTML = `<b>${esc(r.rider_name)}</b> <span class="ltr mono">${esc(r.rider_id)}</span>${S.rq.order_code ? ' <span class="badge">#' + esc(S.rq.order_code) + '</span>' : ''}`;
+    return S.rq;
+  } catch (_) { info.innerHTML = '<span class="badge bad">RIDER NOT FOUND</span>'; return null; }
+}
 async function submitReq() {
-  const rid = latin($('#rqRid').dataset.id || $('#rqRid').value).replace(/\D/g, ''), on = $('#rqReasons .chip.on'), type = ($('#rqTypes .chip.on') || {}).dataset.type || 'SUSPEND';
+  if (!S.rq) await resolveRq();
+  if (!S.rq || !S.rq.rider_name) { $('#rqErr').textContent = 'RIDER NOT FOUND - CHECK THE ID OR ORDER CODE'; return; }
+  const rid = S.rq.rider_id, on = $('#rqReasons .chip.on'), type = ($('#rqTypes .chip.on') || {}).dataset.type || 'SUSPEND';
   if (!/^\d{3,12}$/.test(rid)) { $('#rqErr').textContent = 'ENTER A VALID RIDER ID'; return; }
   if (!on) { $('#rqErr').textContent = 'CHOOSE A REASON'; return; }
   if (S.reqs.some((q) => q.rider_id === rid && q.type === type && q.status === 'IN REVIEW')) { $('#rqErr').textContent = 'A REQUEST FOR THIS RIDER IS ALREADY IN REVIEW'; return; }
   const btn = $('#rqGo'); btn.disabled = true;
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const rider = (live().riders || {})[rid] || {};
+  const rider = { rider_name: S.rq.rider_name };
   try {
-    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', reason: on.dataset.reason, captain_email: S.me.email, captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW' }) }, 7000);
+    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on.dataset.reason, captain_email: S.me.email, captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW' }) }, 7000);
     closeSheet(); toast('REQUEST SENT'); pollReqs();
   } catch (_) { $('#rqErr').textContent = 'NO CONNECTION - TRY AGAIN'; }
   btn.disabled = false;
@@ -508,11 +527,19 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') onQ();
-  if (e.target.id === 'rqRid') { const v = latin(e.target.value).toLowerCase(); delete e.target.dataset.id; const rs = Object.values(live().riders || {}); const hits = v.length >= 2 ? rs.filter((r) => r.rider_id.startsWith(v) || String(r.rider_name || '').toLowerCase().includes(v)).slice(0, 5) : []; $('#rqSug').innerHTML = hits.map((r) => `<button class="chip" data-sug="${esc(r.rider_id)}" data-n="${esc(r.rider_name)}">${esc(r.rider_id)} - ${esc(r.rider_name)}</button>`).join(''); }
+  if (e.target.id === 'rqRid') { clearTimeout(resolveRq.h); S.rq = null; resolveRq.h = setTimeout(resolveRq, 500); const v = latin(e.target.value).toLowerCase(); delete e.target.dataset.id; const rs = Object.values(live().riders || {}); const hits = v.length >= 2 ? rs.filter((r) => r.rider_id.startsWith(v) || String(r.rider_name || '').toLowerCase().includes(v)).slice(0, 5) : []; $('#rqSug').innerHTML = hits.map((r) => `<button class="chip" data-sug="${esc(r.rider_id)}" data-n="${esc(r.rider_name)}">${esc(r.rider_id)} - ${esc(r.rider_name)}</button>`).join(''); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
 $('#lg').addEventListener('keydown', (e) => { if (e.key === 'Enter') signIn($('#lg').value); });
+function verLt(a, b) { const x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
+function cleanStale() {                                  // browsers must never stay stuck on a cached older portal
+  if (!verLt(ls.get('tc_ver'), PORTAL_VER)) return;
+  ls.set('tc_ver', PORTAL_VER);
+  try { if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {}); } catch (_) {}
+  try { if (window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch (_) {}
+}
 (function init() {
+  cleanStale(); $('#pv').textContent = 'v' + PORTAL_VER;
   if (!(window.crypto && crypto.subtle)) { $('#gate').hidden = false; $('#lgErr').textContent = 'OPEN THIS LINK IN A MODERN BROWSER OVER HTTPS'; return; }
   const em = ls.get('tc_email');
   if (em && ls.get('tc_appr') === em) { S.me = { email: em, name: nameFromEmail(em) }; start(); silentCheck(); }
