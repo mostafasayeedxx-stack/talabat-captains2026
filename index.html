@@ -133,16 +133,16 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
     <div class="r2"><select class="sel" id="zoneSel" aria-label="Zone"></select></div>
   </div>
   <div class="kp" id="kp"></div>
-  <input class="search" id="q" placeholder="Search order #, rider ID, name, phone, national ID" autocomplete="off">
+  <input class="search" id="q" placeholder="Order #, rider ID / name / phone, national ID or plate" autocomplete="off">
   <div id="results" hidden></div>
   <section id="v-orders"><div class="chips" id="zoneChips"></div>
-    <div class="chips"><button class="chip" id="delBtn">DELAYED</button><button class="chip" id="hybridBtn">HYBRID ONLY</button><button class="chip" id="selAll">SELECT ALL IN VIEW</button></div>
+    <div class="chips"><button class="chip" id="hybridBtn">HYBRID ONLY</button><button class="chip" id="selAll">SELECT ALL IN VIEW</button></div>
     <div class="sec"><span>ORDERS</span><span class="badge" id="dCount">0</span></div><div id="dList"></div><button class="btn ghost more" id="dMore" hidden>LOAD MORE</button></section>
   <section id="v-riders" hidden><div class="chips" id="rChips"></div>
     <div class="sec"><span>ACTIVE RIDERS</span><span class="badge" id="rCount">0</span></div><div id="rList"></div><button class="btn ghost more" id="rMore" hidden>LOAD MORE</button></section>
   <section id="v-susp" hidden><div class="sec"><span>REQUESTS</span><button class="btn sm" id="newReq">NEW REQUEST</button></div><div id="sList" class="tl"></div></section>
   <footer class="sig"><div class="mono" style="font-size:11px" id="pv"></div><span class="sig-en">Developed by Mustafa ElMohsen</span><span class="sig-ar">تطوير: Mustafa ElMohsen</span></footer>
-  <div class="dock" id="dock"><button data-v="orders" class="on">ORDERS<span class="nb" id="nbDelay" hidden></span></button><button data-v="riders">RIDERS</button><button data-v="susp">SUSPENSION<span class="nb" id="nbSusp" hidden></span></button></div>
+  <div class="dock" id="dock"><button data-v="orders" class="on">ORDERS</button><button data-v="riders">RIDERS</button><button data-v="susp">SUSPENSION<span class="nb" id="nbSusp" hidden></span></button></div>
   <div class="fab" id="fab" hidden><button class="btn" id="fabCopy">COPY SELECTED (0)</button><button class="btn ok" id="fabWa">WHATSAPP OFFICE (0)</button></div>
 </div>
 <div id="notif" hidden></div><div id="sheet"></div><div class="toast" id="toast" hidden></div><div class="banner" id="banner" hidden></div>
@@ -167,7 +167,7 @@ const reqPill = (st) => { const k = st === 'IN REVIEW' ? 'REVIEW' : st; return `
 const photoSrc = (p) => (p ? (String(p).startsWith('data:') ? p : 'data:image/jpeg;base64,' + p) : '');
 const intl = (p) => { const d = latin(p).replace(/\D/g, ''); return d.startsWith('0020') ? d.slice(2) : d.startsWith('20') ? d : d.startsWith('0') ? '2' + d : d ? '20' + d : ''; };
 const uniq = (a) => [...new Map((a || []).map((o) => [o.order_code, o])).values()];
-const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, delOnly: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [] };
+const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [] };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2200); }
 function banner(m) { const b = $('#banner'); b.textContent = m; b.hidden = false; clearTimeout(banner.h); banner.h = setTimeout(() => { b.hidden = true; }, 7000); }
@@ -266,10 +266,10 @@ async function deviceGate() {
 const live = () => S.live || {};
 const zoneOk = (zid) => S.zone === 'ALL' || zid === S.zone;
 const zones = () => live().zones || [];
-function allOrders() { return uniq(((live().active_orders || {}).orders) || ((live().delayed || {}).orders) || []); }
+function allOrders() { return uniq(((live().active_orders || {}).orders) || []); }
 function orderRows() {
-  return allOrders().filter((o) => zoneOk(o.zone_id) && (!S.hybrid || o.is_hybrid) && (!S.delOnly || (o.delay_minutes != null && o.delay_minutes >= 15)))
-    .sort((a, b) => (b.delay_minutes == null ? -1 : b.delay_minutes) - (a.delay_minutes == null ? -1 : a.delay_minutes));
+  return allOrders().filter((o) => zoneOk(o.zone_id) && (!S.hybrid || o.is_hybrid))
+    .sort((a, b) => String(b.order_code).localeCompare(String(a.order_code)));
 }
 function doubles() { const m = {}; allOrders().forEach((o) => (o.riders || []).forEach((r) => { if (r.rider_id) m[r.rider_id] = (m[r.rider_id] || 0) + 1; })); return m; }
 const photoOf = (id) => S.photos[id] || '';
@@ -278,30 +278,25 @@ const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id ||
 
 function riderBlock(r, dbl) {
   const ph = intl(r.rider_phone);
-  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b><small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
+  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b>${r.role ? ` <span class="badge ${r.role === 'primary' ? 'ok' : 'blue'}">${r.role === 'primary' ? 'الأساسي' : 'شريك / بديل'}</span>` : ''}<small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
     <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
 }
 function orderCard(o, sel, dbl) {
   const rs = ridersOf(o), isDbl = rs.some((r) => dbl[r.rider_id] > 1);
-  return `<div class="card ${o.delay_minutes >= 30 ? 'crit' : o.delay_minutes >= 15 ? 'late' : ''}" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
-    <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${o.delay_minutes != null && o.delay_minutes > 0 ? `<span class="badge ${o.delay_minutes >= 30 ? 'bad' : o.delay_minutes >= 15 ? 'warn' : 'ok'}">+${o.delay_minutes} MIN</span>` : ''}${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
-    <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}</div>${rs.map((r) => riderBlock(r)).join('')}
+  return `<div class="card" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
+    <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
+    <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}</div>${rs.length ? '' : '<div class="l2">لا يوجد مندوب قبل هذا الأوردر</div>'}${rs.map((r) => riderBlock(r)).join('')}
     <div class="l3"><button class="btn sm ghost" data-det="${esc(o.order_code)}">DETAILS</button></div></div></div></div>`;
 }
 
 // ---------------------------------------------------------------- rendering (25 cards per batch)
-function renderKpi() {
-  const L = allOrders().filter((o) => zoneOk(o.zone_id) && o.delay_minutes != null);
-  const n = (m) => L.filter((o) => o.delay_minutes >= m).length;
-  $('#kp').innerHTML = `<div><b>${n(1)}</b><span>إجمالي المتأخر</span></div><div class="w"><b>${n(15)}</b><span>تأخير +15د</span></div><div class="b"><b>${n(30)}</b><span>تأخير +30د</span></div>`;
-}
+function renderKpi() { const k = $('#kp'); if (k) { k.innerHTML = ''; k.hidden = true; } }   // v71: no delay KPIs
 function renderOrders() {
   const rows = orderRows(), part = rows.slice(0, S.nD), dbl = doubles();
   S.rows = rows;
   $('#dCount').textContent = rows.length;
-  const nDel = allOrders().filter((o) => o.delay_minutes != null && o.delay_minutes >= 15).length; $('#nbDelay').hidden = !nDel; $('#nbDelay').textContent = nDel > 99 ? '99+' : nDel;
   $('#zoneChips').innerHTML = zones().length > 1 ? [{ zone_id: 'ALL', zone_name: 'ALL ZONES' }].concat(zones()).map((z) => `<button class="chip ${S.zone === z.zone_id ? 'on' : ''}" data-zc="${esc(z.zone_id)}">${esc(z.zone_name)}</button>`).join('') : '';
-  $('#hybridBtn').classList.toggle('on', S.hybrid); $('#delBtn').classList.toggle('on', S.delOnly);
+  $('#hybridBtn').classList.toggle('on', S.hybrid);
   $('#dList').innerHTML = !S.live ? '<div class="sk"></div><div class="sk"></div><div class="sk"></div>' : (part.map((o) => orderCard(o, true, dbl)).join('') || '<div class="empty">NO ORDERS</div>');
   $('#dMore').hidden = part.length >= rows.length; $('#dMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
   const k = S.sel.size; $('#fab').hidden = k === 0 || S.view !== 'orders'; $('#fabCopy').textContent = 'COPY SELECTED (' + k + ')'; $('#fabWa').textContent = 'WHATSAPP OFFICE (' + k + ')';
@@ -369,12 +364,12 @@ async function riderSheet(id) {
 function orderSheet(code) {
   const o = allOrders().find((x) => x.order_code === code); if (!o) return;
   const f = (k, v) => (v ? `<div class="f"><span>${k}</span><b class="ltr mono">${esc(v)}</b></div>` : '');
-  openSheet(`<h3>#${esc(o.order_code)} ${stagePill(o.status)}</h3>${f('RESTAURANT', o.vendor || o.restaurant_name)}${f('ZONE', o.zone)}${f('TYPE', o.is_hybrid ? 'HYBRID' : 'MART')}${f('DELAY', o.delay_minutes != null ? '+' + o.delay_minutes + ' MIN' : '')}
+  openSheet(`<h3>#${esc(o.order_code)} ${stagePill(o.status)}</h3>${f('RESTAURANT', o.vendor || o.restaurant_name)}${f('ZONE', o.zone)}${f('TYPE', o.is_hybrid ? 'HYBRID' : 'MART')}
     <div class="sec"><span>RIDERS</span></div>${ridersOf(o).map((r) => `<div data-open="${esc(r.rider_id)}" style="cursor:pointer">${riderBlock(r)}</div>`).join('') || '<div class="empty">NO RIDER</div>'}<button class="btn ghost" style="width:100%;margin-top:8px" data-close="1">CLOSE</button>`);
 }
 
 // ---------------------------------------------------------------- live lookups: Firebase RPC (/rpc/{id} -> /rpc/{id}/res), bridge as the fallback, 6s graceful timeout
-const rpcKind = (code) => { const q = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').replace(/\s+/g, ''); return { q, kind: /^\d+$/.test(q) && q.length >= 8 && !/^R:/i.test(code) ? 'order' : 'rider' }; };
+const rpcKind = (code) => { const q0 = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').trim(), q = /^[\d\s+-]+$/.test(q0) ? q0.replace(/\s+/g, '') : q0.replace(/\s+/g, ' '); return { q, kind: /^\d+$/.test(q) && q.length >= 8 && !/^R:/i.test(code) ? 'order' : 'rider' }; };
 function liveLookup(code, signal) {
   const { q, kind } = rpcKind(code), id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
   return new Promise((resolve, reject) => {
@@ -390,7 +385,7 @@ function liveLookup(code, signal) {
     }).catch(() => fin(reject, new Error('net')));
   });
 }
-const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
+const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
   if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
@@ -406,11 +401,13 @@ function localSearch(n) {
   const riders = Object.values(live().riders || {}).filter((r) => (n.digits.length >= 3 && (r.rider_id === n.digits || String(r.rider_phone || '').replace(/\D/g, '').endsWith(n.digits))) || String(r.rider_name || '').toLowerCase().includes(n.text)).slice(0, 20);
   return { orders, riders };
 }
-function renderResults(res, pending) {
+const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي منسق خلال 9 ثوانٍ. تأكد أن المنسق متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.' };
+const errCard = (err) => { const m = SRCH_ERR[err && err.message]; return m ? `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">RETRY</button></div>` : '<div class="empty">NO RESULTS</div>'; };
+function renderResults(res, pending, err) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
   const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id), x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div><div data-rx="${esc(x.rider_id)}"><div class="sk"></div></div></div></div></div>`).join('');
-  box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? '<div class="empty">NO RESULTS</div>' : '');
+  box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? errCard(err) : '');
   enrichCards(box);
 }
 async function runSearch() {
@@ -423,14 +420,14 @@ async function runSearch() {
   const isCode = /^\d{3,}$/.test(n.text.replace(/\s/g, ''));
   const loc = hasLocal ? Promise.resolve(lr) : Promise.reject(new Error('none'));
   const fire = raw.trim().length >= 3 && (!hasLocal || isCode);
-  const liveP = fire ? liveLookup(n.text.replace(/\s/g, ''), ac.signal).then(lookupOut) : Promise.reject(new Error('skip'));
+  const liveP = fire ? liveLookup(/^[\d\s+-]+$/.test(n.text) ? n.text.replace(/\s/g, '') : n.text, ac.signal).then(lookupOut) : Promise.reject(new Error('skip'));
   renderResults(hasLocal ? lr : {}, !hasLocal && fire);
   let first = hasLocal ? lr : null;
   try { if (!first) first = await Promise.any([loc, liveP]); } catch (_) { first = null; }
   if (ac.signal.aborted) return;
   renderResults(first || {}, !first && fire);
   liveP.then((l) => { if (ac.signal.aborted) return; const so = new Set(), sr = new Set(); const m = { orders: [...(first ? first.orders : []), ...l.orders].filter((x) => !so.has(x.order_code) && so.add(x.order_code)), riders: [...(first ? first.riders : []), ...l.riders].filter((x) => !sr.has(x.rider_id) && sr.add(x.rider_id)) }; renderResults(m, false); })
-    .catch(() => { if (!ac.signal.aborted && !first) renderResults({}, false); });
+    .catch((e) => { if (!ac.signal.aborted && !first) renderResults({}, false, e); });
 }
 let qT = null;
 const onQ = () => { clearTimeout(qT); qT = setTimeout(runSearch, 250); };
@@ -444,17 +441,25 @@ async function pollReqs() {
     const seen = (() => { try { return JSON.parse(ls.get('tc_req_seen') || '{}'); } catch (_) { return {}; } })();
     const mine = Object.entries(all).filter(([, q]) => q && String(q.captain_email || '').toLowerCase() === S.me.email && Date.now() - (Number(q.t) || 0) < 24 * 3600000).map(([id, q]) => ({ id, ...q })).sort((a, b) => b.t - a.t);
     let changed = false;
-    mine.forEach((q) => { if (seen[q.id] === 'IN REVIEW' && q.status !== 'IN REVIEW') { changed = true; banner('REQUEST UPDATED: ' + q.rider_id + ' - ' + q.status); } seen[q.id] = q.status; nfReq(q); });
+    mine.forEach((q) => { if (seen[q.id] === 'IN REVIEW' && q.status !== 'IN REVIEW') { changed = true; banner('REQUEST UPDATED: ' + q.rider_id + ' - ' + q.status); } seen[q.id] = q.status; nfReq(q); pwClaim(q); });
     ls.set('tc_req_seen', JSON.stringify(seen));
     if (changed) chime();
     S.reqs = mine; renderReqs();
   } catch (_) { /* keep the last list */ }
 }
+const TY_LABEL = { SUSPEND: ['STOP', 'إيقاف'], UNSUSPEND: ['UNSTOP', 'فك إيقاف'], PASSWORD_RESET: ['PASSWORD', 'باسورد'] };
 function renderReqs() {
-  const pend = S.reqs.filter((q) => q.status === 'IN REVIEW').length;
+  const open = (q) => q.status === 'IN REVIEW' || q.status === 'UNVERIFIED';
+  const pend = S.reqs.filter(open).length;
   $('#nbSusp').hidden = !pend; $('#nbSusp').textContent = pend;
-  $('#sList').innerHTML = S.reqs.map((q) => `<div class="it s-${q.status === 'IN REVIEW' || q.status === 'UNVERIFIED' ? 'PENDING' : q.status === 'EXECUTED' ? 'SUSPENSION' : 'REJECTED'}"><div class="l1"><b class="ltr mono">${esc(q.rider_id)}</b><span class="badge">${esc(String(q.type || '').replace('_', ' '))}</span>${reqPill(q.status)}</div>
-    <div class="l2">${esc(q.reason || '')}${q.note ? ' - ' + esc(q.note) : ''}</div><div class="l2 mono" style="font-size:11px">${new Date(q.t).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })}</div></div>`).join('') || '<div class="empty">NO REQUESTS TODAY</div>';
+  const f = S.rqf || 'ALL', rows = S.reqs.filter((q) => f === 'ALL' || (f === 'OPEN' ? open(q) : !open(q)));
+  const tm = (t) => new Date(t).toLocaleString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  $('#sList').innerHTML = `<div class="chips">${[['ALL', 'ALL'], ['OPEN', 'PENDING'], ['DONE', 'DONE']].map(([k, t]) => `<button class="chip ${f === k ? 'on' : ''}" data-rqf="${k}">${t}</button>`).join('')}</div>`
+    + (rows.map((q) => { const ty = TY_LABEL[q.type] || [String(q.type || ''), ''], dl = { app: 'الباسورد وصل داخل التطبيق', whatsapp: 'سيصلك الباسورد عبر واتساب' }[q.delivery] || '';
+      return `<div class="it s-${open(q) ? 'PENDING' : q.status === 'EXECUTED' ? 'SUSPENSION' : 'REJECTED'}"><div class="l1"><b>${ty[0]}</b><span class="mono">${ty[1]}</span><b class="ltr mono">${esc(q.rider_id)}</b>${reqPill(q.status)}</div>
+        <div class="l2">${esc(q.rider_name || '')}${q.reason ? ' - ' + esc(q.reason) : ''}${q.dur && q.type === 'SUSPEND' ? ' - ' + esc((DURS.find((d) => d[0] === q.dur) || [0, q.dur])[1]) : ''}</div>
+        ${q.note ? `<div class="l2">ملاحظة المنسق: ${esc(q.note)}</div>` : ''}${q.status === 'UNVERIFIED' ? '<div class="l2">أُرسل التنفيذ ولم يتأكد في Rooster بعد - المنسق يراجعه</div>' : ''}${q.type === 'PASSWORD_RESET' && q.status === 'EXECUTED' && dl ? `<div class="l2">${dl}</div>` : ''}
+        <div class="l2 mono" style="font-size:11px">REF ${esc(String(q.id).slice(-6).toUpperCase())} · ${tm(q.t)}</div></div>`; }).join('') || '<div class="empty">NO REQUESTS</div>');
 }
 function reqSheet() {
   openSheet(`<h3>NEW REQUEST</h3><div class="chips" id="rqTypes">${TYPES.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-type="${k}">${t}</button>`).join('')}</div>
@@ -487,8 +492,10 @@ async function submitReq() {
   const btn = $('#rqGo'); btn.disabled = true;
   const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const rider = { rider_name: S.rq.rider_name };
+  let pk = null;
+  if (type === 'PASSWORD_RESET') { try { pk = await makePwKey(id); } catch (_) { pk = null; } }   // the coordinator can then deliver the new password inside the app
   try {
-    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on.dataset.reason, captain_email: S.me.email, captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW', ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}) }) }, 7000);
+    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on.dataset.reason, captain_email: S.me.email, captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW', ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}), ...(pk ? { pk } : {}) }) }, 7000);
     closeSheet(); toast('REQUEST SENT - REF ' + id.slice(-6).toUpperCase()); pollReqs();
   } catch (_) { $('#rqErr').textContent = 'NO CONNECTION - TRY AGAIN'; }
   btn.disabled = false;
@@ -510,9 +517,9 @@ function stopBanner(i) {
 }
 function rinfoHtml(i) {
   const src = { shift: 'active shift', profile: 'registered', 'last-shift': 'last known' }[i.start_point_src] || '';
-  return `<div class="rx"><div class="sp"><span>START POINT</span><b>${i.start_point ? esc(i.start_point) : 'Unassigned / غير محدد'}</b>${src ? `<small>${src}</small>` : ''}</div>${stopBanner(i)}<div class="fresh mono" data-fresh="${i.checked_at || Date.now()}"></div></div>`;
+  return `<div class="rx"><div class="sp"><span>START POINT</span><b>${i.start_point ? esc(i.start_point) : 'Unassigned / غير محدد'}</b>${src ? `<small>${src}</small>` : ''}</div>${i.plate ? `<div class="sp" style="margin-top:6px"><span>PLATE / اللوحة</span><b>${esc(i.plate)}</b></div>` : ''}${stopBanner(i)}<div class="fresh mono" data-fresh="${i.checked_at || Date.now()}"></div></div>`;
 }
-const RERR = { timeout: 'No coordinator answered in time (they may all be offline).', nf: 'Rider not found.', net: 'Connection problem.' };
+const RERR = { timeout: 'No coordinator answered in time (they may all be offline).', nf: 'Rider not found.', 'not-found': 'Rider not found.', session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', net: 'Connection problem.' };
 const rinfoErr = (id, e) => `<div class="rx"><div class="stp unk"><b>COULD NOT LOAD STATUS</b><span>${esc(RERR[(e && e.message) || ''] || RERR.net)}</span><button class="mini" data-rinfo-retry="${esc(id)}">RETRY</button></div></div>`;
 function paintRinfo(id, html) { document.querySelectorAll('[data-rx]').forEach((el) => { if (el.dataset.rx === id) el.innerHTML = html; }); }
 function loadRinfo(id, force) {
@@ -570,10 +577,38 @@ function nfRender() {
 function toggleNotif() { const el = $('#notif'); el.hidden = !el.hidden; if (!el.hidden) nfRender(); }
 function nfPermission() { try { Notification.requestPermission().then(nfRender); } catch (_) { nfRender(); } }   // asked only after an explicit tap
 
+
+// ---------------------------------------------------------------- v71: in-app password delivery (RSA-OAEP). The private key is created here, stays here, and is deleted after one read.
+async function makePwKey(id) {
+  const kp = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+  const pub = await crypto.subtle.exportKey('jwk', kp.publicKey), prv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  ls.set('tc_pk_' + id, JSON.stringify(prv));
+  return { kty: 'RSA', e: pub.e, n: pub.n };
+}
+const PW_DONE = new Set(), PW_TRY = {};
+async function pwClaim(q) {
+  if (q.type !== 'PASSWORD_RESET' || q.status !== 'EXECUTED' || PW_DONE.has(q.id)) return;
+  const raw = ls.get('tc_pk_' + q.id);
+  if (!raw) return;
+  if (q.delivery === 'whatsapp') { PW_DONE.add(q.id); ls.set('tc_pk_' + q.id, ''); notify('pw:wa:' + q.id, 'Password changed', 'The coordinator will send you the new password by WhatsApp.', q.id); return; }
+  if ((PW_TRY[q.id] = (PW_TRY[q.id] || 0) + 1) > 12) return;
+  try {
+    const d = await fb('/pw_delivery/' + encodeURIComponent(q.id), null, 7000);
+    if (!d || !d.c) return;                                              // not delivered yet: the next poll tries again
+    const key = await crypto.subtle.importKey('jwk', JSON.parse(raw), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+    const pw = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key, Uint8Array.from(atob(d.c), (c) => c.charCodeAt(0))));
+    PW_DONE.add(q.id);
+    openSheet(`<h3>NEW PASSWORD / الباسورد الجديد</h3><div class="f"><span>RIDER</span><b class="ltr mono">${esc(q.rider_id)}</b></div><div class="f"><span>PASSWORD</span><b class="ltr mono" id="pwShow">${esc(pw)}</b></div><div class="l2">يظهر مرة واحدة فقط. انسخه الآن.</div><div class="l3"><button class="btn" data-cp="${esc(pw)}" style="flex:1">COPY</button><button class="btn ghost" data-close="1" style="flex:1">CLOSE</button></div>`);
+    ls.set('tc_pk_' + q.id, '');
+    fb('/pw_delivery/' + encodeURIComponent(q.id), { method: 'DELETE' }, 5000).catch(() => {});
+    try { chime(); } catch (_) {}
+  } catch (_) { /* retried at the next poll */ }
+}
+
 // ---------------------------------------------------------------- batch copy / WhatsApp office
 function batchText() {
   const rows = (S.rows || []).filter((o) => S.sel.has(o.order_code));
-  return 'DELAYED ORDERS (' + rows.length + ') - PLEASE CLOSE:\n' + rows.map((o, i) => { const r = ridersOf(o)[0] || {}; return `${i + 1}. #${o.order_code} | ${o.vendor || o.restaurant_name || '-'} | ${r.rider_name || '-'} (${r.rider_id || '-'}) | ${r.rider_phone || '-'} | ${o.zone || '-'} | +${o.delay_minutes == null ? 0 : o.delay_minutes} min${o.is_hybrid ? ' | HYBRID' : ''}`; }).join('\n');
+  return 'ORDERS (' + rows.length + ') - PLEASE CLOSE:\n' + rows.map((o, i) => { const r = ridersOf(o)[0] || {}; return `${i + 1}. #${o.order_code} | ${o.vendor || o.restaurant_name || '-'} | ${r.rider_name || '-'} (${r.rider_id || '-'}) | ${r.rider_phone || '-'} | ${o.zone || '-'} ${o.is_hybrid ? '| HYBRID' : ''}`; }).join('\n');
 }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); } catch (_) { const x = document.createElement('textarea'); x.value = t; document.body.append(x); x.select(); try { document.execCommand('copy'); } catch (__) {} x.remove(); } }
 
@@ -604,6 +639,8 @@ document.addEventListener('click', (e) => {
   if (t.id === 'lgGo') return signIn($('#lg').value);
   if (t.id === 'lgBack') return gate(loginHtml);
   if (t.closest('[data-bell]')) return toggleNotif();
+  if (t.closest('[data-search-retry]')) return runSearch();
+  const rqq = t.closest('[data-rqf]'); if (rqq) { S.rqf = rqq.dataset.rqf; return renderReqs(); }
   const nfo = t.closest('[data-nf-open]'); if (nfo) { $('#notif').hidden = true; nfRead(nfo.dataset.nfKey); showView('susp'); return; }
   if (t.closest('[data-nf-all]')) return nfRead('*');
   if (t.closest('[data-nf-perm]')) return nfPermission();
@@ -624,8 +661,7 @@ document.addEventListener('click', (e) => {
   const dk = t.closest('#dock button'); if (dk) return showView(dk.dataset.v);
   switch (t.id) {
     case 'hybridBtn': S.hybrid = !S.hybrid; S.nD = 25; return renderOrders();
-    case 'delBtn': S.delOnly = !S.delOnly; S.nD = 25; return renderOrders();
-    case 'selAll': { const rows = orderRows(), all = rows.every((o) => S.sel.has(o.order_code)); rows.forEach((o) => (all ? S.sel.delete(o.order_code) : S.sel.add(o.order_code))); return renderOrders(); }
+      case 'selAll': { const rows = orderRows(), all = rows.every((o) => S.sel.has(o.order_code)); rows.forEach((o) => (all ? S.sel.delete(o.order_code) : S.sel.add(o.order_code))); return renderOrders(); }
     case 'dMore': S.nD += 25; return renderOrders();
     case 'rMore': S.nR += 25; return renderRiders();
     case 'btnRefresh': S.live = S.live || null; return pollLive(true).then(() => toast('REFRESHED'));
