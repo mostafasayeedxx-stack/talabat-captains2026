@@ -150,7 +150,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 <script>
 'use strict';
 const PORTAL_VER = '69.4.0';
-const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://talabat-live-ops-default-rtdb.europe-west1.firebasedatabase.app';
+const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://PROJECT-default-rtdb.REGION.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -208,17 +208,86 @@ const scheduleRender = () => { if (renderT) return; renderT = setTimeout(() => {
 function gotLive(live) {
   if (live && typeof live === 'object') { S.live = live; S.lastOk = Date.now(); S.lastEvt = S.lastOk; if (!gotLive.w || S.lastOk - gotLive.w > 10000) { gotLive.w = S.lastOk; LSC.write(); } scheduleRender(); }
 }
-function startStream() {
-  if (S.es || !window.EventSource || !FB) return;
-  try {
-    const es = new EventSource(FB + '/live_state.json'); S.es = es;
-    es.addEventListener('put', (e) => { try { const m = JSON.parse(e.data); gotLive(m.path === '/' ? m.data : setPath(S.live, m.path, m.data)); } catch (_) {} });
-    es.addEventListener('patch', (e) => { try { const m = JSON.parse(e.data); let cur = S.live; Object.keys(m.data || {}).forEach((k) => { cur = setPath(cur, (m.path === '/' ? '' : m.path) + '/' + k, m.data[k]); }); gotLive(cur); } catch (_) {} });
-    es.onerror = () => { try { es.close(); } catch (_) {} S.es = null; setTimeout(startStream, 15000); };
-  } catch (_) { S.es = null; }
+// v72: /live_v2 = { meta, z:{ <zone>: { orders, riders } } }. The engine PATCHes only changed zones, so each captain receives small deltas.
+const V2 = { mode: '', tree: {}, es: [] };
+const zkey = (id) => String(id).replace(/[^\w-]/g, '_');
+const mineSet = () => (S.me && S.me.zones && S.me.zones.length ? new Set(S.me.zones.map(String)) : null);
+function liveFromTree(t) {
+  const meta = t.meta || {}, orders = [], riders = {};
+  Object.values(t.z || {}).forEach((n) => { if (n) { orders.push(...(n.o ? Object.values(n.o) : (n.orders || [])).filter(Boolean)); Object.assign(riders, n.r || n.riders || {}); } });
+  return { t: meta.t, portal_ver: meta.portal_ver, stats: meta.stats, zones: meta.zones || [], fetched: meta.fetched || null, active_orders: { count: orders.length, orders }, riders };
 }
-async function pollLive(force) { if (!force && Date.now() - S.lastEvt < 8000) return; try { gotLive(await fb('/live_state')); } catch (_) { S.cached = true; renderStrip(); } }
-async function loadPhotos() { try { const p = await fb('/rider_photos', null, 15000); if (p && typeof p === 'object') { Object.assign(S.photos, p); scheduleRender(); } } catch (_) {} }
+function v2Targets() {                                      // a captain with 1-4 assigned zones listens to those zones only (UI-level scoping: see the security notes)
+  const m = mineSet();
+  return m && m.size <= 4 ? ['/live_v2/meta', ...[...m].map((z) => '/live_v2/z/' + zkey(z))] : ['/live_v2'];
+}
+function v2Event(prefix, e, patch) {
+  try {
+    const m = JSON.parse(e.data), base = prefix.replace(/^\/live_v2/, '') + (m.path === '/' ? '' : m.path);
+    if (patch) Object.keys(m.data || {}).forEach((k) => { V2.tree = setPath(V2.tree, base + '/' + k, m.data[k]); });
+    else if (!base) V2.tree = m.data && typeof m.data === 'object' ? m.data : {};
+    else V2.tree = setPath(V2.tree, base, m.data);
+    gotLive(liveFromTree(V2.tree));
+  } catch (_) {}
+}
+async function liveMode() {
+  if (V2.mode) return V2.mode;
+  try { const m = await fb('/live_v2/meta', null, 6000); return (V2.mode = m && typeof m === 'object' ? 'v2' : 'legacy'); } catch (_) { return 'legacy'; }
+}
+function stopStreams() { V2.es.forEach((x) => { try { x.close(); } catch (_) {} }); V2.es = []; S.es = null; }
+function startStream() {
+  if (S.es || S.esBusy || !window.EventSource || !FB) return;
+  S.esBusy = true;
+  liveMode().then((mode) => {
+    try {
+      if (mode === 'v2') {
+        V2.tree = {};
+        V2.es = v2Targets().map((p) => {
+          const es = new EventSource(FB + p + '.json');
+          es.addEventListener('put', (e) => v2Event(p, e, false)); es.addEventListener('patch', (e) => v2Event(p, e, true));
+          es.onerror = () => { stopStreams(); setTimeout(startStream, 15000); };
+          return es;
+        });
+        S.es = V2.es[0];
+      } else {
+        const es = new EventSource(FB + '/live_state.json'); S.es = es;
+        es.addEventListener('put', (e) => { try { const m = JSON.parse(e.data); gotLive(m.path === '/' ? m.data : setPath(S.live, m.path, m.data)); } catch (_) {} });
+        es.addEventListener('patch', (e) => { try { const m = JSON.parse(e.data); let cur = S.live; Object.keys(m.data || {}).forEach((k) => { cur = setPath(cur, (m.path === '/' ? '' : m.path) + '/' + k, m.data[k]); }); gotLive(cur); } catch (_) {} });
+        es.onerror = () => { try { es.close(); } catch (_) {} S.es = null; setTimeout(startStream, 15000); };
+      }
+    } catch (_) { S.es = null; }
+  }).finally(() => { S.esBusy = false; });
+}
+async function pollLive(force) {
+  if (!force && Date.now() - S.lastEvt < 8000) return;
+  try {
+    if ((await liveMode()) === 'v2') {
+      const ts = v2Targets(), parts = await Promise.all(ts.map((p) => fb(p, null, 12000)));
+      if (ts.length === 1) V2.tree = parts[0] || {};
+      else { V2.tree = { meta: parts[0] || {}, z: {} }; ts.slice(1).forEach((p, i) => { if (parts[i + 1]) V2.tree.z[p.split('/').pop()] = parts[i + 1]; }); }
+      gotLive(liveFromTree(V2.tree));
+    } else gotLive(await fb('/live_state'));
+  } catch (_) { S.cached = true; renderStrip(); }
+}
+// v72: rider photos on demand (one small read per visible rider, cached in IndexedDB) instead of downloading /rider_photos every minute
+const PH_Q = new Set(), PH_MISS = {}, PH_WAIT = []; let phActive = 0, phT = null;
+function queuePhoto(id) {
+  id = String(id || '');
+  if (!id || S.photos[id] || PH_Q.has(id) || (PH_MISS[id] && Date.now() - PH_MISS[id] < 600000)) return;
+  PH_Q.add(id); PH_WAIT.push(id); drainPhotos();
+}
+function drainPhotos() {
+  while (phActive < 4 && PH_WAIT.length) {
+    const id = PH_WAIT.shift(); phActive++;
+    (async () => {
+      try {
+        let p = await IDB.get('p:' + id);
+        if (!p) { const v = await fb('/rider_photos/' + encodeURIComponent(id), null, 8000); p = typeof v === 'string' ? v : ''; if (p) await IDB.set('p:' + id, p); }
+        if (p) { S.photos[id] = p; clearTimeout(phT); phT = setTimeout(scheduleRender, 400); } else PH_MISS[id] = Date.now();
+      } catch (_) { PH_MISS[id] = Date.now(); } finally { PH_Q.delete(id); phActive--; drainPhotos(); }
+    })();
+  }
+}
 
 // ---------------------------------------------------------------- encrypted captains roster (fleet_index.json on GitHub Pages)
 async function getCaptains() { try { const c = await fb('/captains', null, 7000); return c ? Object.values(c).filter((x) => x && x.email) : []; } catch (_) { return null; } }
@@ -264,8 +333,8 @@ async function deviceGate() {
 
 // ---------------------------------------------------------------- derived data (everything below works on the in-memory live state)
 const live = () => S.live || {};
-const zoneOk = (zid) => S.zone === 'ALL' || zid === S.zone;
-const zones = () => live().zones || [];
+const zoneOk = (zid) => (S.zone === 'ALL' ? (!mineSet() || mineSet().has(String(zid))) : zid === S.zone);
+const zones = () => { const all = live().zones || [], m = mineSet(); return m ? all.filter((z) => m.has(String(z.zone_id))) : all; };
 function allOrders() { return uniq(((live().active_orders || {}).orders) || []); }
 function orderRows() {
   return allOrders().filter((o) => zoneOk(o.zone_id) && (!S.hybrid || o.is_hybrid))
@@ -273,7 +342,7 @@ function orderRows() {
 }
 function doubles() { const m = {}; allOrders().forEach((o) => (o.riders || []).forEach((r) => { if (r.rider_id) m[r.rider_id] = (m[r.rider_id] || 0) + 1; })); return m; }
 const photoOf = (id) => S.photos[id] || '';
-const avHtml = (p, id) => (p ? `<img class="av" alt="" data-av="${esc(id || '')}" src="${esc(photoSrc(p))}">` : `<span class="av" data-av="${esc(id || '')}">${HELMET}</span>`);
+const avHtml = (p, id) => (!p && id && queuePhoto(id), p ? `<img class="av" alt="" data-av="${esc(id || '')}" src="${esc(photoSrc(p))}">` : `<span class="av" data-av="${esc(id || '')}">${HELMET}</span>`);
 const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id || o.rider_name ? [{ rider_id: o.rider_id, rider_name: o.rider_name, rider_phone: o.rider_phone }] : []));
 
 function riderBlock(r, dbl) {
@@ -320,7 +389,27 @@ function renderStrip() {
   const b = $('#live'); b.className = 'badge ' + (up ? 'ok' : 'warn');
   b.innerHTML = up ? `<i class="pulse" style="width:8px;height:8px"></i><span>LIVE STREAM ${age}s</span>` : '<span>CACHED MODE</span>';
 }
-function renderAll() { renderStrip(); renderZoneSel(); renderKpi(); renderOrders(); if (S.view === 'riders') renderRiders(); }
+async function loadMyZones() {                                // zones assigned to this captain by the coordinator (/captains[].zones)
+  try { const caps = await getCaptains(); const me = caps && caps.find((c) => String(c.email).toLowerCase() === S.me.email); S.me.zones = me && Array.isArray(me.zones) ? me.zones.map(String) : []; } catch (_) { S.me.zones = S.me.zones || []; }
+}
+let REQ_NOIDX = false;
+async function fbq(path, query, ms) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 8000);
+  try { const r = await fetch(FB + path + '.json?' + query, { cache: 'no-store', signal: ac.signal }); if (!r.ok) { const e = new Error('fb' + r.status); e.status = r.status; throw e; } return await r.json(); } finally { clearTimeout(to); }
+}
+async function myReqs() {                                     // only MY requests when the database has the index; otherwise the old full read (auto fallback on HTTP 400)
+  const em = String(S.me.email || '').toLowerCase();
+  if (!REQ_NOIDX) { try { return (await fbq('/captain_requests', 'orderBy=%22captain_email%22&equalTo=' + encodeURIComponent(JSON.stringify(em)), 6000)) || {}; } catch (e) { if (e && e.status === 400) REQ_NOIDX = true; else throw e; } }
+  return (await fb('/captain_requests', null, 6000)) || {};
+}
+function renderGap() {                                        // Hurrier says N orders exist, we fetched fewer: say so instead of looking complete
+  const f = live().fetched, host = $('#kp'); if (!host) return;
+  let el = $('#gapWarn');
+  if (!el) { el = document.createElement('div'); el.id = 'gapWarn'; el.className = 'l2'; el.style.cssText = 'color:var(--warn);margin:6px 2px'; host.after(el); }
+  el.hidden = !(f && f.total > 0 && f.got < f.total);
+  el.textContent = el.hidden ? '' : 'تنبيه: تم جلب ' + f.got + ' من ' + f.total + ' أوردر نشط من Hurrier - البيانات ناقصة.';
+}
+function renderAll() { renderGap(); renderStrip(); renderZoneSel(); renderKpi(); renderOrders(); if (S.view === 'riders') renderRiders(); }
 
 // ---------------------------------------------------------------- details / rider photo on demand
 function openSheet(html) { $('#sheet').innerHTML = '<div class="shade" data-close="1"></div><div class="sheet">' + html + '</div>'; }
@@ -437,7 +526,7 @@ const TYPES = [['SUSPEND', 'SUSPEND'], ['UNSUSPEND', 'UNSUSPEND'], ['PASSWORD_RE
 const DURS = [['24h', '24h'], ['3d', '3 days'], ['7d', '7 days'], ['365d', '1 year'], ['inv', 'Until investigation']];   // keys = coordinator side durations
 async function pollReqs() {
   try {
-    const all = (await fb('/captain_requests', null, 6000)) || {};
+    const all = await myReqs();
     const seen = (() => { try { return JSON.parse(ls.get('tc_req_seen') || '{}'); } catch (_) { return {}; } })();
     const mine = Object.entries(all).filter(([, q]) => q && String(q.captain_email || '').toLowerCase() === S.me.email && Date.now() - (Number(q.t) || 0) < 24 * 3600000).map(([id, q]) => ({ id, ...q })).sort((a, b) => b.t - a.t);
     let changed = false;
@@ -495,7 +584,7 @@ async function submitReq() {
   let pk = null;
   if (type === 'PASSWORD_RESET') { try { pk = await makePwKey(id); } catch (_) { pk = null; } }   // the coordinator can then deliver the new password inside the app
   try {
-    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on.dataset.reason, captain_email: S.me.email, captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW', ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}), ...(pk ? { pk } : {}) }) }, 7000);
+    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on.dataset.reason, captain_email: String(S.me.email).toLowerCase(), captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW', ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}), ...(pk ? { pk } : {}) }) }, 7000);
     closeSheet(); toast('REQUEST SENT - REF ' + id.slice(-6).toUpperCase()); pollReqs();
   } catch (_) { $('#rqErr').textContent = 'NO CONNECTION - TRY AGAIN'; }
   btn.disabled = false;
@@ -628,9 +717,10 @@ async function start() {
   const c0 = LSC.read();                                   // synchronous first paint from localStorage (< 50ms)
   if (c0 && c0.live) { S.live = c0.live; S.lastOk = c0.t || 0; }
   renderAll(); showView('orders');
-  startStream(); pollLive(true); loadPhotos();
+  await loadMyZones(); renderAll();
+  startStream(); pollLive(true);
   if (S.timers) return;
-  S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(loadPhotos, 60000), setInterval(() => IDB.gc(), 15 * 60000),
+  S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(() => IDB.gc(), 15 * 60000),
     setInterval(() => { if (!document.hidden) { bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 5000).then((j) => { if (j && j.status === 'denied') logout(); }).catch(() => {}); pollReqs(); } }, 20000)];
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(true); });
 }
