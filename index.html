@@ -149,7 +149,8 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const PORTAL_VER = '69.4.0';
+const PORTAL_VER = '74.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
+const LISTS = false;                   // v73: no order / rider lists and no counters on the captains' page (search + requests only). true = the old lists (kept for tests / rollback)
 const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,9 +216,10 @@ const mineSet = () => (S.me && S.me.zones && S.me.zones.length ? new Set(S.me.zo
 function liveFromTree(t) {
   const meta = t.meta || {}, orders = [], riders = {};
   Object.values(t.z || {}).forEach((n) => { if (n) { orders.push(...(n.o ? Object.values(n.o) : (n.orders || [])).filter(Boolean)); Object.assign(riders, n.r || n.riders || {}); } });
-  return { t: meta.t, portal_ver: meta.portal_ver, stats: meta.stats, zones: meta.zones || [], fetched: meta.fetched || null, active_orders: { count: orders.length, orders }, riders };
+  return { presence: t.presence || {}, t: meta.t, portal_ver: meta.portal_ver, stats: meta.stats, zones: meta.zones || [], fetched: meta.fetched || null, active_orders: { count: orders.length, orders }, riders };
 }
-function v2Targets() {                                      // a captain with 1-4 assigned zones listens to those zones only (UI-level scoping: see the security notes)
+function v2Targets() {
+  if (!LISTS) return ['/live_v2/presence', '/live_v2/meta'];                                      // a captain with 1-4 assigned zones listens to those zones only (UI-level scoping: see the security notes)
   const m = mineSet();
   return m && m.size <= 4 ? ['/live_v2/meta', ...[...m].map((z) => '/live_v2/z/' + zkey(z))] : ['/live_v2'];
 }
@@ -231,6 +233,7 @@ function v2Event(prefix, e, patch) {
   } catch (_) {}
 }
 async function liveMode() {
+  if (!LISTS) return 'v2';
   if (V2.mode) return V2.mode;
   try { const m = await fb('/live_v2/meta', null, 6000); return (V2.mode = m && typeof m === 'object' ? 'v2' : 'legacy'); } catch (_) { return 'legacy'; }
 }
@@ -264,7 +267,7 @@ async function pollLive(force) {
     if ((await liveMode()) === 'v2') {
       const ts = v2Targets(), parts = await Promise.all(ts.map((p) => fb(p, null, 12000)));
       if (ts.length === 1) V2.tree = parts[0] || {};
-      else { V2.tree = { meta: parts[0] || {}, z: {} }; ts.slice(1).forEach((p, i) => { if (parts[i + 1]) V2.tree.z[p.split('/').pop()] = parts[i + 1]; }); }
+      else { V2.tree = {}; ts.forEach((p, i) => { if (parts[i] != null) V2.tree = setPath(V2.tree, p.replace(/^\/live_v2/, ''), parts[i]); }); }
       gotLive(liveFromTree(V2.tree));
     } else gotLive(await fb('/live_state'));
   } catch (_) { S.cached = true; renderStrip(); }
@@ -347,7 +350,7 @@ const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id ||
 
 function riderBlock(r, dbl) {
   const ph = intl(r.rider_phone);
-  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b>${r.role ? ` <span class="badge ${r.role === 'primary' ? 'ok' : 'blue'}">${r.role === 'primary' ? 'الأساسي' : 'شريك / بديل'}</span>` : ''}<small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
+  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b>${r.role ? ` <span class="badge ${r.role === 'primary' ? 'ok' : 'blue'}">${r.role === 'primary' ? 'الأساسي' : 'شريك / بديل'}</span>` : ''}${r.match === 'name' ? ' <span class="badge warn">ربط بالاسم - غير مؤكد</span>' : ''}<small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
     <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
 }
 function orderCard(o, sel, dbl) {
@@ -383,8 +386,30 @@ function renderRiders() {
   $('#rMore').hidden = part.length >= rows.length; $('#rMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
 }
 function renderZoneSel() { const z = zones(); $('#zoneSel').innerHTML = [{ zone_id: 'ALL', zone_name: 'ALL ZONES' }].concat(z).map((q) => `<option value="${esc(q.zone_id)}" ${S.zone === q.zone_id ? 'selected' : ''}>${esc(q.zone_name)}</option>`).join(''); }
+function engineState() {                                     // from /live_v2/presence (written by every engine) + /live_v2/meta
+  const pr = (S.live && S.live.presence) || {}, now = Date.now();
+  const es = Object.values(pr).filter((x) => x && Number(x.t)), fresh = es.filter((x) => now - x.t < 90000);
+  const metaT = S.live && S.live.t ? Number(S.live.t) : 0;
+  if (!es.length && !metaT) return { s: 'unknown' };
+  if (fresh.some((x) => x.s === 'ok')) return { s: 'online' };
+  if (fresh.length && fresh.every((x) => x.s === 'session')) return { s: 'session' };
+  if (fresh.length) return { s: fresh[0].s };               // paused / setup
+  return { s: 'offline', age: Math.round((now - Math.max(metaT, ...es.map((x) => x.t))) / 60000) };
+}
+const ENG_MSG = { session: 'انتهت جلسة المنسق على Rooster / Hurrier: البحث لن يعمل حتى يسجّل المنسق الدخول من جديد.', paused: 'المنسق أوقف المحرك مؤقتاً.', setup: 'المنسق لم يكمل إعداد النقاط بعد.' };
+function renderEngine() {
+  const el = $('#engMsg'); if (!el) return;
+  const es = engineState(); let m = ENG_MSG[es.s] || '';
+  if (es.s === 'offline') m = 'لا يصل نبض من المنسق منذ ' + es.age + ' دقيقة. قد يتأخر الرد أو يفشل.';
+  el.hidden = !m; el.textContent = m;
+}
 function renderStrip() {
   $('#idIni').innerHTML = HELMET; $('#idName').textContent = S.me.name;
+  if (!LISTS) {
+    const es = engineState(), b = $('#live');
+    const m = { online: ['ok', 'ENGINE ONLINE'], session: ['warn', 'ROOSTER SESSION EXPIRED'], paused: ['warn', 'ENGINE PAUSED'], setup: ['warn', 'ENGINE SETUP'], offline: ['warn', 'ENGINE SILENT ' + (es.age != null ? es.age + 'm' : '')], unknown: ['warn', 'CHECKING...'] }[es.s] || ['warn', 'ENGINE'];
+    b.className = 'badge ' + m[0]; b.innerHTML = (es.s === 'online' ? '<i class="pulse" style="width:8px;height:8px"></i>' : '') + '<span>' + m[1] + '</span>'; renderEngine(); return;
+  }
   const age = S.lastOk ? Math.round((Date.now() - S.lastOk) / 1000) : null, up = age != null && age < 20;
   const b = $('#live'); b.className = 'badge ' + (up ? 'ok' : 'warn');
   b.innerHTML = up ? `<i class="pulse" style="width:8px;height:8px"></i><span>LIVE STREAM ${age}s</span>` : '<span>CACHED MODE</span>';
@@ -409,7 +434,7 @@ function renderGap() {                                        // Hurrier says N 
   el.hidden = !(f && f.total > 0 && f.got < f.total);
   el.textContent = el.hidden ? '' : 'تنبيه: تم جلب ' + f.got + ' من ' + f.total + ' أوردر نشط من Hurrier - البيانات ناقصة.';
 }
-function renderAll() { renderGap(); renderStrip(); renderZoneSel(); renderKpi(); renderOrders(); if (S.view === 'riders') renderRiders(); }
+function renderAll() { renderStrip(); if (!LISTS) return; renderGap(); renderZoneSel(); renderKpi(); renderOrders(); if (S.view === 'riders') renderRiders(); }
 
 // ---------------------------------------------------------------- details / rider photo on demand
 function openSheet(html) { $('#sheet').innerHTML = '<div class="shade" data-close="1"></div><div class="sheet">' + html + '</div>'; }
@@ -458,7 +483,7 @@ function orderSheet(code) {
 }
 
 // ---------------------------------------------------------------- live lookups: Firebase RPC (/rpc/{id} -> /rpc/{id}/res), bridge as the fallback, 6s graceful timeout
-const rpcKind = (code) => { const q0 = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').trim(), q = /^[\d\s+-]+$/.test(q0) ? q0.replace(/\s+/g, '') : q0.replace(/\s+/g, ' '); return { q, kind: /^\d+$/.test(q) && q.length >= 8 && !/^R:/i.test(code) ? 'order' : 'rider' }; };
+const rpcKind = (code) => { const q0 = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').trim(), q = /^[\d\s+-]+$/.test(q0) ? q0.replace(/\s+/g, '') : q0.replace(/\s+/g, ' '); return { q, kind: /^R:/i.test(code) ? 'rider' : (/^\d+$/.test(q) ? 'auto' : 'rider') }; };
 function liveLookup(code, signal) {
   const { q, kind } = rpcKind(code), id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
   return new Promise((resolve, reject) => {
@@ -474,7 +499,7 @@ function liveLookup(code, signal) {
     }).catch(() => fin(reject, new Error('net')));
   });
 }
-const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
+const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', vehicle_type: r.vehicle_type || '', batch_number: r.batch_number || '', plate_source: r.plate_source || '', match: r.match || '', start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
   if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
@@ -490,8 +515,13 @@ function localSearch(n) {
   const riders = Object.values(live().riders || {}).filter((r) => (n.digits.length >= 3 && (r.rider_id === n.digits || String(r.rider_phone || '').replace(/\D/g, '').endsWith(n.digits))) || String(r.rider_name || '').toLowerCase().includes(n.text)).slice(0, 20);
   return { orders, riders };
 }
-const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي منسق خلال 9 ثوانٍ. تأكد أن المنسق متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.' };
-const errCard = (err) => { const m = SRCH_ERR[err && err.message]; return m ? `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">RETRY</button></div>` : '<div class="empty">NO RESULTS</div>'; };
+const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي منسق خلال 9 ثوانٍ. تأكد أن المنسق متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.', forbidden: 'النظام رفض هذا الطلب (لا صلاحية). أبلغ المنسق.', upstream: 'Rooster / Hurrier لم يردّ في الوقت المحدد. حاول بعد قليل.' };
+const errCard = (err) => {
+  let k = err && err.message; const es = engineState();
+  if (k === 'timeout' && es.s === 'session') k = 'session';
+  const m = (k === 'timeout' && es.s === 'offline') ? 'لا يوجد منسق متصل (آخر نبض منذ ' + (es.age != null ? es.age : '?') + ' دقيقة). اطلب منه فتح Rooster وHurrier.' : SRCH_ERR[k];
+  return m ? `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">RETRY</button></div>` : '<div class="empty">NO RESULTS</div>';
+};
 function renderResults(res, pending, err) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
@@ -597,16 +627,22 @@ const rinfoPut = (id, info) => { RINFO.delete(id); RINFO.set(id, { at: Date.now(
 const fmtAt = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: TZ, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 function fmtLeft(ms) { const m = Math.max(0, Math.round(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + (m % 60) + 'm' : m + 'm'; }
 function stopBanner(i) {
-  const st = i && i.stop, now = Date.now();
-  if (!st || !st.checked) return `<div class="stp unk"><b>STOP STATUS UNKNOWN / غير معروف</b><span>Rooster absences could not be read right now.</span><button class="mini" data-rinfo-retry="${esc(i ? i.rider_id : '')}">RETRY</button></div>`;
-  const cur = st.items.find((x) => x.start <= now && (!x.end || x.end >= now)), nxt = st.items.find((x) => x.start > now);
-  if (cur) return `<div class="stp bad"><b>SUSPENDED / موقوف — Absence</b><span>${esc(cur.reason || cur.type || 'Suspension')}</span><span class="mono ltr">${fmtAt(cur.start)} → ${cur.end ? fmtAt(cur.end) + ' (' + fmtLeft(cur.end - now) + ' left)' : 'open-ended'}</span></div>`;
+  const st = i && i.stop, now = Date.now(), items = (st && st.items) || [];
+  const appr = items.filter((x) => x.approved !== false), pend = items.filter((x) => x.approved === false);
+  const cur = appr.find((x) => x.start <= now && (!x.end || x.end >= now)), nxt = appr.find((x) => x.start > now);
+  if (cur) return `<div class="stp bad"><b>SUSPENDED / موقوف — Absence</b><span>${esc(cur.reason || cur.type || 'Suspension')}</span><span class="mono ltr">${fmtAt(cur.start)} → ${cur.end ? fmtAt(cur.end) + ' (' + fmtLeft(cur.end - now) + ' left)' : 'open-ended'}</span></div>`;   // a positive result is reliable even if another point failed
+  if (!st || !st.checked) {
+    const why = st && st.partial ? esc(st.sps_ok + ' of ' + st.sps + ' starting points could be read: do NOT treat this rider as "not suspended".') : st && st.sps === 0 ? 'No starting point is known for this rider, and the absences list needs one.' : 'Rooster absences could not be read right now.';
+    const lg = st && st.last_good ? `<span>آخر قراءة كاملة قبل ${Math.max(1, Math.round((now - st.last_good.t) / 60000))} دقيقة: ${st.last_good.active ? 'موقوف' : st.last_good.upcoming ? 'إيقاف قادم' : 'غير موقوف'} (للاسترشاد فقط)</span>` : '';
+    return `<div class="stp unk"><b>STOP STATUS ${st && st.partial ? 'PARTIAL / غير مؤكد' : 'UNKNOWN / غير معروف'}</b><span>${why}</span>${lg}<button class="mini" data-rinfo-retry="${esc(i ? i.rider_id : '')}">RETRY</button></div>`;
+  }
   if (nxt) return `<div class="stp warn"><b>SUSPENSION SCHEDULED / إيقاف قادم</b><span>${esc(nxt.reason || nxt.type || 'Suspension')}</span><span class="mono ltr">starts ${fmtAt(nxt.start)}${nxt.end ? ' → ' + fmtAt(nxt.end) : ''}</span></div>`;
+  if (pend.length) return `<div class="stp warn"><b>SUSPENSION PENDING APPROVAL / طلب إيقاف غير معتمد</b><span>${esc(pend[0].reason || pend[0].type || 'Suspension')} · ${esc(pend[0].status || '')}</span></div>`;
   return `<div class="stp ok"><b>NOT SUSPENDED / غير موقوف</b><span>${i.on_shift ? 'Active / On shift' : 'Not on shift right now'}${i.status ? ' · ' + esc(fmtStatus(i.status)) : ''}</span></div>`;
 }
 function rinfoHtml(i) {
   const src = { shift: 'active shift', profile: 'registered', 'last-shift': 'last known' }[i.start_point_src] || '';
-  return `<div class="rx"><div class="sp"><span>START POINT</span><b>${i.start_point ? esc(i.start_point) : 'Unassigned / غير محدد'}</b>${src ? `<small>${src}</small>` : ''}</div>${i.plate ? `<div class="sp" style="margin-top:6px"><span>PLATE / اللوحة</span><b>${esc(i.plate)}</b></div>` : ''}${stopBanner(i)}<div class="fresh mono" data-fresh="${i.checked_at || Date.now()}"></div></div>`;
+  return `<div class="rx"><div class="sp"><span>START POINT</span><b>${i.start_point ? esc(i.start_point) : 'Unassigned / غير محدد'}</b>${src ? `<small>${src}</small>` : ''}</div>${i.plate ? `<div class="sp" style="margin-top:6px"><span>PLATE / اللوحة</span><b>${esc(i.plate)}</b></div>` : ''}${i.vehicle_type ? `<div class="sp" style="margin-top:6px"><span>VEHICLE / المركبة</span><b>${esc(i.vehicle_type)}</b></div>` : ''}${i.batch_number ? `<div class="sp" style="margin-top:6px"><span>BATCH</span><b>${esc(i.batch_number)}</b></div>` : ''}${stopBanner(i)}<div class="fresh mono" data-fresh="${i.checked_at || Date.now()}"></div></div>`;
 }
 const RERR = { timeout: 'No coordinator answered in time (they may all be offline).', nf: 'Rider not found.', 'not-found': 'Rider not found.', session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', net: 'Connection problem.' };
 const rinfoErr = (id, e) => `<div class="rx"><div class="stp unk"><b>COULD NOT LOAD STATUS</b><span>${esc(RERR[(e && e.message) || ''] || RERR.net)}</span><button class="mini" data-rinfo-retry="${esc(id)}">RETRY</button></div></div>`;
@@ -703,6 +739,7 @@ async function copyText(t) { try { await navigator.clipboard.writeText(t); } cat
 
 // ---------------------------------------------------------------- navigation / boot
 function showView(v) {
+  if (!LISTS && v !== 'susp') v = 'susp';
   S.view = v;
   ['orders', 'riders', 'susp'].forEach((x) => { $('#v-' + x).hidden = x !== v || !$('#results').hidden; });
   document.querySelectorAll('#dock button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -716,8 +753,15 @@ async function start() {
   S.zone = ls.get('tc_zone') || 'ALL';
   const c0 = LSC.read();                                   // synchronous first paint from localStorage (< 50ms)
   if (c0 && c0.live) { S.live = c0.live; S.lastOk = c0.t || 0; }
-  renderAll(); showView('orders');
-  await loadMyZones(); renderAll();
+  if (!LISTS) {
+    document.querySelectorAll('.r2, #kp, #v-orders, #v-riders, #fab').forEach((el) => { el.hidden = true; el.style.display = 'none'; el.innerHTML = ''; });   // emptied too: no list / counter text is left in the page
+    document.querySelectorAll('#dock button[data-v="orders"], #dock button[data-v="riders"]').forEach((b) => b.remove());
+    const sb = document.querySelector('#dock button[data-v="susp"]'); if (sb && sb.firstChild && sb.firstChild.nodeType === 3) sb.firstChild.nodeValue = 'REQUESTS';
+    if (!$('#engMsg')) { const m = document.createElement('div'); m.id = 'engMsg'; m.className = 'l2'; m.hidden = true; m.style.cssText = 'margin:6px 2px;color:var(--warn)'; const q = $('#q'); (q && q.parentElement ? q.parentElement : $('#app')).after(m); }
+    if (!$('#homeHint')) { const h = document.createElement('div'); h.id = 'homeHint'; h.className = 'l2'; h.style.cssText = 'margin:8px 2px;opacity:.8'; h.textContent = 'ابحث برقم الأوردر، أو بمعرّف المندوب / الموبايل / الاسم / الرقم القومي / رقم اللوحة. ومن بطاقة المندوب اطلب إيقافاً أو فكّاً أو إعادة ضبط كلمة المرور.'; const s = $('#v-susp'); if (s) s.prepend(h); }
+  }
+  renderAll(); showView(LISTS ? 'orders' : 'susp');
+  if (LISTS) { await loadMyZones(); renderAll(); }
   startStream(); pollLive(true);
   if (S.timers) return;
   S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(() => IDB.gc(), 15 * 60000),
