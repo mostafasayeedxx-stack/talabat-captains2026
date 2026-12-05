@@ -110,6 +110,17 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 .stp{display:flex;flex-direction:column;gap:3px;border-radius:12px;padding:10px 12px;margin-top:8px;border:1px solid var(--bd);font-size:13px}.stp b{font-size:13.5px;letter-spacing:.04em}.stp span{color:var(--tx);opacity:.88}.stp .mini{align-self:flex-start;margin-top:4px}
 .stp.bad{background:rgba(255,90,95,.14);border-color:var(--bad)}.stp.bad b{color:var(--bad)}.stp.warn{background:rgba(245,165,36,.13);border-color:var(--warn)}.stp.warn b{color:var(--warn)}.stp.ok{background:rgba(47,210,127,.10);border-color:rgba(47,210,127,.5)}.stp.ok b{color:var(--ok)}.stp.unk{background:var(--card2)}
 .rx .fresh{font-size:11px;color:var(--mut);margin-top:6px}.l3.wrap{flex-wrap:wrap}.l3.wrap .btn{flex:1 1 30%}.btn[disabled]{opacity:.4;cursor:not-allowed}
+
+/* v75: rider photo slot (text first, sharp photo after), zone bar, refresh */
+.rr{align-items:flex-start;gap:10px}
+.rph{flex:none;width:72px;height:72px;border-radius:14px;background:#23262F;border:1px solid #343846;overflow:hidden;display:grid;place-items:center;position:relative}
+.rph svg{width:34px;height:34px;opacity:.6}.rph img{width:100%;height:100%;object-fit:cover;animation:fadein .35s ease}
+.rph.ld::after,.photo.ld::after{content:'';position:absolute;right:6px;bottom:6px;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#FF5A00;animation:spin .8s linear infinite}
+.photo{width:150px;height:150px;position:relative}.photo img{width:100%;height:100%;object-fit:cover}
+@keyframes spin{to{transform:rotate(360deg)}}@keyframes fadein{from{opacity:.2}to{opacity:1}}
+.pbar{position:relative;height:16px;border-radius:8px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0 2px}.pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff7a1a,#ffb347);transition:width .4s ease}
+.pbar span{position:absolute;inset:0;display:grid;place-items:center;font:700 10px ui-monospace,Consolas,monospace;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}.pbar.ok i{background:#1fb86f}.pbar.warn i{background:#f5a524}.pbar.bad i{background:#ff5a5f}
+.rqt{border:1px solid #343846;border-radius:12px;padding:8px 10px;margin:6px 0}
 </style>
 </head>
 <body>
@@ -149,7 +160,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const PORTAL_VER = '74.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
+const PORTAL_VER = '75.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
 const LISTS = false;                   // v73: no order / rider lists and no counters on the captains' page (search + requests only). true = the old lists (kept for tests / rollback)
 const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
@@ -168,7 +179,7 @@ const reqPill = (st) => { const k = st === 'IN REVIEW' ? 'REVIEW' : st; return `
 const photoSrc = (p) => (p ? (String(p).startsWith('data:') ? p : 'data:image/jpeg;base64,' + p) : '');
 const intl = (p) => { const d = latin(p).replace(/\D/g, ''); return d.startsWith('0020') ? d.slice(2) : d.startsWith('20') ? d : d.startsWith('0') ? '2' + d : d ? '20' + d : ''; };
 const uniq = (a) => [...new Map((a || []).map((o) => [o.order_code, o])).values()];
-const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [] };
+const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [], zonePick: [], frUntil: 0 };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2200); }
 function banner(m) { const b = $('#banner'); b.textContent = m; b.hidden = false; clearTimeout(banner.h); banner.h = setTimeout(() => { b.hidden = true; }, 7000); }
@@ -284,7 +295,7 @@ function drainPhotos() {
     const id = PH_WAIT.shift(); phActive++;
     (async () => {
       try {
-        let p = await IDB.get('p:' + id);
+        let p = (await IDB.get('p:' + id)) || (await IDB.get('pt:' + id));
         if (!p) { const v = await fb('/rider_photos/' + encodeURIComponent(id), null, 8000); p = typeof v === 'string' ? v : ''; if (p) await IDB.set('p:' + id, p); }
         if (p) { S.photos[id] = p; clearTimeout(phT); phT = setTimeout(scheduleRender, 400); } else PH_MISS[id] = Date.now();
       } catch (_) { PH_MISS[id] = Date.now(); } finally { PH_Q.delete(id); phActive--; drainPhotos(); }
@@ -348,17 +359,40 @@ const photoOf = (id) => S.photos[id] || '';
 const avHtml = (p, id) => (!p && id && queuePhoto(id), p ? `<img class="av" alt="" data-av="${esc(id || '')}" src="${esc(photoSrc(p))}">` : `<span class="av" data-av="${esc(id || '')}">${HELMET}</span>`);
 const ridersOf = (o) => (o.riders && o.riders.length ? o.riders : (o.rider_id || o.rider_name ? [{ rider_id: o.rider_id, rider_name: o.rider_name, rider_phone: o.rider_phone }] : []));
 
+const BIGP = new Map(), BIG_PEND = new Map(), BIG_MISS = {}, PT_MISS = {};
+const rphHtml = (id) => { const p = BIGP.get(String(id)) || photoOf(id); if (!p && id) queuePhoto(id); return `<div class="rph ${p ? '' : 'ld0'}" data-rph="${esc(id)}">${p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET}</div>`; };
+function setRph(id, src) { document.querySelectorAll('[data-rph]').forEach((el) => { if (el.dataset.rph !== String(id)) return; el.classList.remove('ld', 'ld0'); el.innerHTML = src ? `<img alt="" src="${esc(photoSrc(src))}">` : HELMET; }); }
+async function bigPhoto(id, force) {                                          // the sharp photo: asked for AFTER the text is on screen; cached 24 h; a missing one is not asked again for 10 min
+  id = String(id || ''); if (!id) return '';
+  if (BIGP.has(id) && !force) return BIGP.get(id);
+  const c = await IDB.get('b:' + id);
+  if (c && c.v && c.t > Date.now() - 86400000 && !force) { BIGP.set(id, c.v); setRph(id, c.v); return c.v; }
+  if (BIG_MISS[id] && Date.now() - BIG_MISS[id] < 600000 && !force) return '';
+  if (BIG_PEND.has(id)) return BIG_PEND.get(id);
+  document.querySelectorAll('[data-rph]').forEach((el) => { if (el.dataset.rph === id) el.classList.add('ld'); });          // subtle spinner inside the slot only
+  const p = (async () => {
+    try {
+      const res = await liveLookup('P:' + id), v = (res.data || {}).photo || '';
+      if (v) { BIGP.set(id, v); S.photos[id] = S.photos[id] || v; await IDB.set('b:' + id, { t: Date.now(), v }); setRph(id, v); return v; }
+      BIG_MISS[id] = Date.now(); setRph(id, photoOf(id) || ''); return '';
+    } catch (_) { BIG_MISS[id] = Date.now(); setRph(id, photoOf(id) || ''); return ''; }
+    finally { BIG_PEND.delete(id); }
+  })();
+  BIG_PEND.set(id, p); return p;
+}
+function stagePhotos(root) { [...new Set([...root.querySelectorAll('[data-rph]')].map((el) => el.dataset.rph))].slice(0, 5).forEach((id) => setTimeout(() => bigPhoto(id), 350)); }
+const ROLE = { primary: ['الأساسي', 'ok'], partner: ['شريك', 'blue'], assigned: ['مُسنَد (لم يقبل بعد)', 'warn'] };
 function riderBlock(r, dbl) {
-  const ph = intl(r.rider_phone);
-  return `<div class="rr">${avHtml(photoOf(r.rider_id), r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b>${r.role ? ` <span class="badge ${r.role === 'primary' ? 'ok' : 'blue'}">${r.role === 'primary' ? 'الأساسي' : 'شريك / بديل'}</span>` : ''}${r.match === 'name' ? ' <span class="badge warn">ربط بالاسم - غير مؤكد</span>' : ''}<small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
-    <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button><a class="mini" href="tel:${esc(r.rider_phone)}">CALL</a>${ph ? `<a class="mini" target="_blank" rel="noopener" href="https://wa.me/${esc(ph)}">WHATSAPP</a>` : ''}` : ''}</div>`;
+  const ro = ROLE[r.role];
+  return `<div class="rr">${rphHtml(r.rider_id)}<div class="rt"><b>${esc(r.rider_name || '-')}</b>${ro ? ` <span class="badge ${ro[1]}">${ro[0]}</span>` : ''}${r.previous ? ' <span class="badge">سابق (أُعيد إسناده)</span>' : ''}${r.redelivery ? ' <span class="badge">إعادة توصيل</span>' : ''}${r.match === 'name' ? ' <span class="badge warn">ربط بالاسم - غير مؤكد</span>' : ''}<small>${esc(r.rider_id || '-')}${r.rider_phone ? ' - ' + esc(r.rider_phone) : ''}</small></div></div>
+    <div class="acts">${r.rider_id ? `<button class="mini" data-cp="${esc(r.rider_id)}">COPY ID</button>` : ''}${r.rider_phone ? `<button class="mini" data-cp="${esc(r.rider_phone)}">COPY PHONE</button>` : ''}</div>`;
 }
 function orderCard(o, sel, dbl) {
   const rs = ridersOf(o), isDbl = rs.some((r) => dbl[r.rider_id] > 1);
   return `<div class="card" data-oc="${esc(o.order_code)}"><div class="crow">${sel ? `<input class="chk" type="checkbox" data-sel="${esc(o.order_code)}" ${S.sel.has(o.order_code) ? 'checked' : ''}>` : ''}
     <div class="cbody"><div class="l1"><b>#${esc(o.order_code)}</b>${stagePill(o.status)}<span class="badge ${o.is_hybrid ? 'blue' : ''}">${o.is_hybrid ? 'HYBRID' : 'MART'}</span>${isDbl ? '<span class="badge warn">دبل أوردر</span>' : ''}<span class="badge">${esc(o.zone || '-')}</span></div>
     <div class="l2">${esc(o.vendor || o.restaurant_name || '-')}</div>${rs.length ? '' : '<div class="l2">لا يوجد مندوب قبل هذا الأوردر</div>'}${rs.map((r) => riderBlock(r)).join('')}
-    <div class="l3"><button class="btn sm ghost" data-det="${esc(o.order_code)}">DETAILS</button></div></div></div></div>`;
+    ${LISTS ? `<div class="l3"><button class="btn sm ghost" data-det="${esc(o.order_code)}">DETAILS</button></div>` : ''}</div></div></div>`;
 }
 
 // ---------------------------------------------------------------- rendering (25 cards per batch)
@@ -386,6 +420,70 @@ function renderRiders() {
   $('#rMore').hidden = part.length >= rows.length; $('#rMore').textContent = 'LOAD MORE (' + (rows.length - part.length) + ')';
 }
 function renderZoneSel() { const z = zones(); $('#zoneSel').innerHTML = [{ zone_id: 'ALL', zone_name: 'ALL ZONES' }].concat(z).map((q) => `<option value="${esc(q.zone_id)}" ${S.zone === q.zone_id ? 'selected' : ''}>${esc(q.zone_name)}</option>`).join(''); }
+const ZN_KEY = 'tc_zn', ZP_KEY = 'tc_zp';
+const zoneName = (id) => (S.zn && S.zn[String(id)]) || ('زون ' + id);
+async function loadZoneNames() {
+  try { const c = JSON.parse(ls.get(ZN_KEY) || 'null'); if (c && Date.now() - c.t < 6 * 3600000) { S.zn = c.v; return; } } catch (_) { /* refetch */ }
+  try { const a = await fb('/live_v2/zones', null, 5000); const v = {}; (Array.isArray(a) ? a : Object.values(a || {})).forEach((z) => { if (z && z.id != null) v[String(z.id)] = String(z.name || ''); }); S.zn = v; ls.set(ZN_KEY, JSON.stringify({ t: Date.now(), v })); } catch (_) { S.zn = S.zn || {}; }
+}
+function zonePickLoad() { try { const a = JSON.parse(ls.get(ZP_KEY) || '[]'); const mine = new Set((S.me && S.me.zones) || []); S.zonePick = (Array.isArray(a) ? a : []).map(String).filter((z) => mine.has(z)).slice(0, 2); } catch (_) { S.zonePick = []; } }
+function zonePickToggle(id) {
+  id = String(id);
+  if (id === 'ALL') S.zonePick = [];
+  else if (S.zonePick.includes(id)) S.zonePick = S.zonePick.filter((z) => z !== id);
+  else S.zonePick = [...S.zonePick, id].slice(-2);                                                                   // at most two zones: a third replaces the oldest
+  ls.set(ZP_KEY, JSON.stringify(S.zonePick)); renderZoneBar();
+  if (($('#q').value || '').trim()) runSearch();
+}
+const pfWait = (ms) => new Promise((r) => setTimeout(r, ms));
+const PF = { st: 'idle', ids: [], i: 0, done: 0, total: 0, stop: false, paused: false, fails: 0, msg: '' };
+function pfRender() {
+  const el = $('#pfBox'); if (!el) return;
+  const pct = PF.total ? Math.round((PF.done / PF.total) * 100) : (PF.st === 'done' ? 100 : 0), run = PF.st === 'run' || PF.st === 'pause' || PF.st === 'list';
+  const txt = { idle: '', list: 'جارٍ تحديد مناديب الزونات المختارة...', run: 'جارٍ التحضير: ' + PF.done + ' من ' + PF.total + ' صورة', pause: 'متوقف مؤقتاً عند ' + PF.done + ' من ' + PF.total, stopped: 'تم الإيقاف عند ' + PF.done + ' من ' + PF.total + ' - ما حُفظ باقٍ', done: PF.msg || ('اكتمل: ' + PF.done + ' صورة'), err: PF.msg }[PF.st] || '';
+  el.innerHTML = PF.st === 'idle' ? '' : `<div class="pbar ${PF.st === 'run' ? 'run' : PF.st === 'done' ? 'ok' : PF.st === 'err' ? 'bad' : 'warn'}" role="progressbar" aria-valuenow="${pct}"><i style="width:${pct}%"></i><span>${pct}%</span></div><div class="l2">${esc(txt)}</div>`;
+  const b = $('#pfBtns'); if (b) b.innerHTML = run ? `<button class="btn sm ghost" data-pf="${PF.st === 'pause' ? 'resume' : 'pause'}">${PF.st === 'pause' ? 'متابعة' : 'إيقاف مؤقت'}</button><button class="btn sm danger" data-pf="stop">إيقاف</button>` : '<button class="btn sm ghost" data-pf="start">تحضير صور الزونات المختارة</button>';
+}
+async function pfLoop() {
+  while (PF.i < PF.ids.length) {
+    if (PF.stop) { PF.st = 'stopped'; return pfRender(); }
+    if (PF.paused) { PF.st = 'pause'; pfRender(); await pfWait(400); continue; }
+    PF.st = 'run';
+    const batch = PF.ids.slice(PF.i, PF.i + 8);
+    try {
+      const res = await liveLookup('Z:photos', null, { ids: batch }), ph = (res.data || {}).photos || {};
+      for (const id of batch) { const v = ph[id]; if (v) { S.photos[id] = v; await IDB.set('pt:' + id, v); } else PT_MISS[id] = Date.now(); }
+      PF.fails = 0;
+    } catch (e) {
+      if (/^scope-|session|forbidden/.test(e.message) || ++PF.fails >= 3) { PF.st = 'err'; PF.msg = (SRCH_ERR[e.message] || 'تعثّر التحضير') + ' - ما تم حفظه باقٍ.'; return pfRender(); }
+      await pfWait(1500); continue;
+    }
+    PF.i += batch.length; PF.done = PF.i; pfRender();
+    await pfWait(800);                                                                                               // paced: one small batch every ~1 s, never a bulk pull
+  }
+  PF.st = 'done'; PF.msg = 'اكتمل: ' + PF.done + ' صورة'; pfRender();
+}
+async function pfStart() {
+  if (['run', 'list', 'pause'].includes(PF.st)) return;
+  Object.assign(PF, { st: 'list', ids: [], i: 0, done: 0, total: 0, stop: false, paused: false, fails: 0, msg: '' }); pfRender();
+  let ids = [];
+  try { const res = await liveLookup('Z:zoneriders', null, {}); ids = (res.data || {}).ids || []; }
+  catch (e) { PF.st = 'err'; PF.msg = SRCH_ERR[e.message] || 'تعذر تحديد المناديب. حاول بعد قليل.'; return pfRender(); }
+  const todo = [];
+  for (const id of ids) { if (todo.length >= 400) break; if (BIGP.has(id) || S.photos[id] || (PT_MISS[id] && Date.now() - PT_MISS[id] < 3600000) || (await IDB.get('pt:' + id))) continue; todo.push(id); }   // at most 400 per click, cached ones are skipped
+  if (!todo.length) { PF.st = 'done'; PF.msg = 'صور زوناتك محفوظة بالفعل'; return pfRender(); }
+  PF.ids = todo; PF.total = todo.length; PF.st = 'run'; pfRender(); await pfLoop();
+}
+function pfAct(a) { if (a === 'start') return pfStart(); if (a === 'pause') { PF.paused = true; return; } if (a === 'resume') { PF.paused = false; return; } if (a === 'stop') { PF.stop = true; PF.paused = false; } }
+function renderZoneBar() {
+  const z = restricted() ? S.me.zones : [], box = $('#zoneBar');
+  if (!box) return;
+  if (!z.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  const chips = z.length > 1 ? `<button class="chip ${S.zonePick.length ? '' : 'on'}" data-zp="ALL">كل زوناتي</button>` + z.map((id) => `<button class="chip ${S.zonePick.includes(String(id)) ? 'on' : ''}" data-zp="${esc(id)}">${esc(zoneName(id))}</button>`).join('') : `<span class="badge">${esc(zoneName(z[0]))}</span>`;
+  box.innerHTML = `<div class="l2" style="margin:2px 0 4px">${z.length > 1 ? 'اختر كل زوناتك أو زوناً أو زونين للبحث فيهم' : 'الزون المعيّن لك'}</div><div class="chips">${chips}</div><div id="pfBox"></div><div class="row" id="pfBtns"></div>`;
+  pfRender();
+}
 function engineState() {                                     // from /live_v2/presence (written by every engine) + /live_v2/meta
   const pr = (S.live && S.live.presence) || {}, now = Date.now();
   const es = Object.values(pr).filter((x) => x && Number(x.t)), fresh = es.filter((x) => now - x.t < 90000);
@@ -397,10 +495,14 @@ function engineState() {                                     // from /live_v2/pr
   return { s: 'offline', age: Math.round((now - Math.max(metaT, ...es.map((x) => x.t))) / 60000) };
 }
 const ENG_MSG = { session: 'انتهت جلسة المنسق على Rooster / Hurrier: البحث لن يعمل حتى يسجّل المنسق الدخول من جديد.', paused: 'المنسق أوقف المحرك مؤقتاً.', setup: 'المنسق لم يكمل إعداد النقاط بعد.' };
+const vNum = (v) => String(v || '').split('.').map((x) => Number(x) || 0);
+const vNewer = (a, b) => { const x = vNum(a), y = vNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 function renderEngine() {
   const el = $('#engMsg'); if (!el) return;
   const es = engineState(); let m = ENG_MSG[es.s] || '';
   if (es.s === 'offline') m = 'لا يصل نبض من المنسق منذ ' + es.age + ' دقيقة. قد يتأخر الرد أو يفشل.';
+  const nv = S.live && S.live.portal_ver;
+  if (nv && vNewer(nv, PORTAL_VER)) m = (m ? m + ' · ' : '') + 'يتوفر إصدار أحدث (' + nv + '): أعد تحميل الصفحة بـ Ctrl+Shift+R.';
   el.hidden = !m; el.textContent = m;
 }
 function renderStrip() {
@@ -408,6 +510,7 @@ function renderStrip() {
   if (!LISTS) {
     const es = engineState(), b = $('#live');
     const m = { online: ['ok', 'ENGINE ONLINE'], session: ['warn', 'ROOSTER SESSION EXPIRED'], paused: ['warn', 'ENGINE PAUSED'], setup: ['warn', 'ENGINE SETUP'], offline: ['warn', 'ENGINE SILENT ' + (es.age != null ? es.age + 'm' : '')], unknown: ['warn', 'CHECKING...'] }[es.s] || ['warn', 'ENGINE'];
+    if (FBH.mode === 'bridge') m[1] += ' · مسار احتياطي';
     b.className = 'badge ' + m[0]; b.innerHTML = (es.s === 'online' ? '<i class="pulse" style="width:8px;height:8px"></i>' : '') + '<span>' + m[1] + '</span>'; renderEngine(); return;
   }
   const age = S.lastOk ? Math.round((Date.now() - S.lastOk) / 1000) : null, up = age != null && age < 20;
@@ -441,10 +544,8 @@ function openSheet(html) { $('#sheet').innerHTML = '<div class="shade" data-clos
 function closeSheet() { $('#sheet').innerHTML = ''; }
 async function photoFor(id) {
   if (photoOf(id)) return photoOf(id);
-  const c = await IDB.get('p:' + id); if (c) return c;
-  let p = ''; try { const o = lookupOut(await liveLookup('R:' + id)); p = (o.riders[0] && o.riders[0].photo_base64) || ''; } catch (_) { p = ''; }
-  if (p) { S.photos[id] = p; await IDB.set('p:' + id, p); }
-  return p;
+  const c = (await IDB.get('p:' + id)) || (await IDB.get('pt:' + id)); if (c) { S.photos[id] = c; return c; }
+  return '';                                                                  // v75: no hidden full rider lookup just for a photo: the sharp one comes from bigPhoto()
 }
 async function photoModal(id) {
   const r = (live().riders || {})[id] || { rider_id: id };
@@ -472,8 +573,10 @@ async function riderSheet(id) {
     if (bu && stp && !active) { bu.disabled = true; bu.title = 'Not suspended'; }
     if (info.photo_base64) S.photos[id] = info.photo_base64;
   }
-  const p = await photoFor(id); const el = $('#shPhoto'); if (!el) return;
+  const p = await photoFor(id); let el = $('#shPhoto'); if (!el) return;
   el.classList.remove('load'); el.innerHTML = p ? `<img alt="" src="${esc(photoSrc(p))}">` : HELMET;
+  el.classList.add('ld'); const big = await bigPhoto(id); el = $('#shPhoto'); if (!el) return;
+  el.classList.remove('ld'); if (big) el.innerHTML = `<img alt="" src="${esc(photoSrc(big))}">`;
 }
 function orderSheet(code) {
   const o = allOrders().find((x) => x.order_code === code); if (!o) return;
@@ -483,23 +586,85 @@ function orderSheet(code) {
 }
 
 // ---------------------------------------------------------------- live lookups: Firebase RPC (/rpc/{id} -> /rpc/{id}/res), bridge as the fallback, 6s graceful timeout
-const rpcKind = (code) => { const q0 = String(code).replace(/^R:/i, '').replace(/^HF_EG/i, '').trim(), q = /^[\d\s+-]+$/.test(q0) ? q0.replace(/\s+/g, '') : q0.replace(/\s+/g, ' '); return { q, kind: /^R:/i.test(code) ? 'rider' : (/^\d+$/.test(q) ? 'auto' : 'rider') }; };
-function liveLookup(code, signal) {
-  const { q, kind } = rpcKind(code), id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
+const rpcKind = (code) => {
+  const raw = String(code);
+  if (/^P:/i.test(raw)) return { q: raw.slice(2).replace(/\D/g, ''), kind: 'photo' };                                    // the sharp photo (asked for after the text is shown)
+  if (/^Z:/i.test(raw)) return { q: 'z', kind: /photos/i.test(raw) ? 'photos' : 'zoneriders' };                           // zone photo prefetch
+  const q0 = raw.replace(/^R:/i, '').replace(/^HF_EG/i, '').trim(), q = /^[\d\s+-]+$/.test(q0) ? q0.replace(/\s+/g, '') : q0.replace(/\s+/g, ' ');
+  return { q, kind: /^R:/i.test(raw) ? 'rider' : (/^\d+$/.test(q) ? 'auto' : 'rider') };
+};
+// ---- health of the primary path (Firebase) and the automatic fallback (the coordinator's browser session, through the Apps Script bridge)
+const FBH = { mode: 'fb', fails: 0, okRun: 0, bridgeOff: false, probe: null };
+const restricted = () => !!(S.me && S.me.zones && S.me.zones.length);
+const bridgeEligible = (q, kind, ex) => !!BRIDGE && !FBH.bridgeOff && !restricted() && !ex.ids && !['photo', 'photos', 'zoneriders'].includes(kind) && ((kind === 'rider' && /^\d{1,10}$/.test(q)) || /^\d{6,14}$/.test(q));   // the bridge only carries numeric codes (Code.gs contract)
+function setLinkMode(mode) {
+  if (FBH.mode === mode) return;
+  FBH.mode = mode; renderStrip();
+  if (mode === 'bridge' && !FBH.probe) FBH.probe = setInterval(probeFb, 15000);
+  if (mode === 'fb' && FBH.probe) { clearInterval(FBH.probe); FBH.probe = null; }
+}
+async function probeFb() {                                                                                           // back to Firebase after two quick, healthy answers
+  const t0 = Date.now();
+  try { await fb('/live_v2/presence', null, 3000); if (Date.now() - t0 < 1500) { if (++FBH.okRun >= 2) { FBH.fails = 0; FBH.okRun = 0; setLinkMode('fb'); } } else FBH.okRun = 0; } catch (_) { FBH.okRun = 0; }
+}
+const fbNote = (ok) => { if (ok) { FBH.fails = 0; return; } FBH.fails++; FBH.okRun = 0; if (FBH.fails >= 2 && !!BRIDGE && !FBH.bridgeOff && !restricted()) setLinkMode('bridge'); };
+const idBody = (ex) => ({ em: S.me ? String(S.me.email || '').toLowerCase() : '', zs: (S.zonePick || []).slice(0, 2), ...(ex && ex.ids ? { ids: ex.ids } : {}), ...(S.frUntil > Date.now() ? { fr: 1 } : {}) });
+function viaFirebase(q, kind, ex, signal) {
+  const id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
   return new Promise((resolve, reject) => {
     let done = false, es = null, poll = null, to = null;
     const fin = (fn, v) => { if (done) return; done = true; clearInterval(poll); clearTimeout(to); try { if (es) es.close(); } catch (_) {} fb('/rpc/' + id, { method: 'DELETE' }, 3000).catch(() => {}); fn(v); };
-    const got = (r) => { if (r && typeof r === 'object' && r.t) fin(r.ok ? resolve : reject, r.ok ? r : new Error(r.err || 'nf')); };
+    const got = (r) => { if (r && typeof r === 'object' && r.t) { if (r.ok) fin(resolve, r); else { const e = new Error(r.err || 'nf'); e.definite = true; e.scoped = !!r.scoped; fin(reject, e); } } };
     if (signal) signal.addEventListener('abort', () => fin(reject, new Error('abort')));
-    to = setTimeout(() => fin(reject, new Error('timeout')), 9000);                 // graceful 9s timeout (rider lookups also read Rooster absences)
-    fb('/rpc/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: q, kind, t }) }, 4000).then(() => {
+    to = setTimeout(() => fin(reject, new Error('timeout')), 9000);
+    fb('/rpc/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: q || 'x', kind, t, ...idBody(ex) }) }, 4000).then(() => {
       if (done) return;
       try { if (window.EventSource) { es = new EventSource(FB + '/rpc/' + id + '/res.json'); es.addEventListener('put', (e) => { try { got(JSON.parse(e.data).data); } catch (_) {} }); } } catch (_) { es = null; }
-      poll = setInterval(() => { fb('/rpc/' + id + '/res', null, 2500).then(got).catch(() => {}); }, 700);   // fast fallback
+      poll = setInterval(() => { fb('/rpc/' + id + '/res', null, 2500).then(got).catch(() => {}); }, 700);
     }).catch(() => fin(reject, new Error('net')));
   });
 }
-const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', vehicle_type: r.vehicle_type || '', batch_number: r.batch_number || '', plate_source: r.plate_source || '', match: r.match || '', start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
+async function viaBridge(q, kind, signal) {                                                                           // request -> (the engine on the coordinator's browser answers) -> result
+  const code = kind === 'rider' ? 'R:' + q : q, t0 = Date.now();
+  const r0 = await bridge({ action: 'request', code }, 5000).catch(() => null);
+  if (!r0 || r0.ok === false) throw new Error('net');
+  for (;;) {
+    if (signal && signal.aborted) throw new Error('abort');
+    if (Date.now() - t0 > 12000) throw new Error('timeout');
+    const j = await bridge({ action: 'result', code }, 5000).catch(() => null);
+    if (j && j.status === 'ready' && j.data) {
+      let res = null; try { res = JSON.parse(j.data); } catch (_) { res = null; }
+      if (!res) throw new Error('net');
+      if (res.ok === false) { const e = new Error(res.err === 'bridge-off' ? 'bridge-off' : (res.err || 'nf')); e.definite = res.err !== 'bridge-off'; e.scoped = !!res.scoped; throw e; }
+      return res;
+    }
+    await new Promise((r) => setTimeout(r, 900));
+  }
+}
+function liveLookup(code, signal, extra) {
+  const ex = extra || {}, { q, kind } = rpcKind(code), canB = bridgeEligible(q, kind, ex);
+  return new Promise((resolve, reject) => {
+    let settled = false, pending = 0, hedge = null; const errs = [], started = { fb: 0, br: 0 };
+    const end = (fn, v) => { if (settled) return; settled = true; clearTimeout(hedge); fn(v); };
+    const startFb = () => { if (started.fb) return; started.fb = 1; run('fb', viaFirebase(q, kind, ex, signal)); };
+    const startBr = () => { if (started.br || !canB || FBH.bridgeOff) return; started.br = 1; run('bridge', viaBridge(q, kind, signal)); };
+    function run(name, p) {
+      pending++;
+      p.then((r) => { if (name === 'fb') fbNote(true); end(resolve, r); }).catch((e) => {
+        pending--;
+        if (e.message === 'bridge-off') FBH.bridgeOff = true;
+        else if (e.definite) return end(reject, e);                                                                 // the engine answered (not found / scope / session ...): final
+        if (name === 'fb' && e.message !== 'abort') fbNote(false);
+        errs.push(e);
+        if (name === 'fb') startBr(); else startFb();                                                               // the other path takes over at once
+        if (pending === 0) end(reject, errs[errs.length - 1] || new Error('net'));
+      });
+    }
+    if (signal) signal.addEventListener('abort', () => end(reject, new Error('abort')));
+    if (FBH.mode === 'bridge' && canB) { startBr(); hedge = setTimeout(startFb, 2500); } else { startFb(); hedge = setTimeout(startBr, 3500); }   // slow Firebase: the bridge joins after 3.5 s
+  });
+}
+const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', vehicle_type: r.vehicle_type || '', batch_number: r.batch_number || '', plate_source: r.plate_source || '', match: r.match || '', via: r.via || '', previous: !!r.previous, redelivery: !!r.redelivery, start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
   const d = res.data || {}, out = { orders: [], riders: [] };
   if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
@@ -515,19 +680,22 @@ function localSearch(n) {
   const riders = Object.values(live().riders || {}).filter((r) => (n.digits.length >= 3 && (r.rider_id === n.digits || String(r.rider_phone || '').replace(/\D/g, '').endsWith(n.digits))) || String(r.rider_name || '').toLowerCase().includes(n.text)).slice(0, 20);
   return { orders, riders };
 }
-const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي منسق خلال 9 ثوانٍ. تأكد أن المنسق متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.', forbidden: 'النظام رفض هذا الطلب (لا صلاحية). أبلغ المنسق.', upstream: 'Rooster / Hurrier لم يردّ في الوقت المحدد. حاول بعد قليل.' };
+const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي منسق خلال 9 ثوانٍ. تأكد أن المنسق متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.', forbidden: 'النظام رفض هذا الطلب (لا صلاحية). أبلغ المنسق.', upstream: 'Rooster / Hurrier لم يردّ في الوقت المحدد. حاول بعد قليل.',
+  'scope-identity': 'حدّث الصفحة (Ctrl+Shift+R) ثم أعد المحاولة.', 'scope-unknown': 'هذا البريد غير معروف عند المنسق. راجع المنسق.', 'scope-disabled': 'حسابك غير مفعّل. راجع المنسق.', 'scope-invalid': 'الزونات المعيّنة لك غير صالحة. راجع المنسق.', 'scope-nozones': 'لم يُعيَّن لك أي زون بعد. اطلب من المنسق تعيين زوناتك ثم أعد المحاولة.', 'bridge-off': 'المسار الاحتياطي معطّل لأن الزونات مفعّلة. أعد المحاولة بعد قليل.', 'no-index': 'قائمة المناديب غير جاهزة بعد: اطلب من المنسق تشغيل سحب اللوحات.' };
 const errCard = (err) => {
   let k = err && err.message; const es = engineState();
   if (k === 'timeout' && es.s === 'session') k = 'session';
   const m = (k === 'timeout' && es.s === 'offline') ? 'لا يوجد منسق متصل (آخر نبض منذ ' + (es.age != null ? es.age : '?') + ' دقيقة). اطلب منه فتح Rooster وHurrier.' : SRCH_ERR[k];
-  return m ? `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">RETRY</button></div>` : '<div class="empty">NO RESULTS</div>';
+  if (m) return `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">إعادة المحاولة</button></div>`;
+  const scoped = !!(err && err.scoped);                                                                              // a genuine "not found" (a delay would have shown the message above)
+  return `<div class="empty">${scoped ? 'لا توجد نتيجة ضمن زوناتك المسموحة' : 'NO RESULTS'}<br><button class="btn sm ghost" style="margin-top:8px" data-search-retry="1">تحديث</button></div>`;
 };
 function renderResults(res, pending, err) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
-  const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${avHtml(x.photo_base64 || photoOf(x.rider_id), x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div><div data-rx="${esc(x.rider_id)}"><div class="sk"></div></div></div></div></div>`).join('');
+  const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${rphHtml(x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div><div data-rx="${esc(x.rider_id)}"><div class="sk"></div></div></div></div></div>`).join('');
   box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? errCard(err) : '');
-  enrichCards(box);
+  enrichCards(box); stagePhotos(box);
 }
 async function runSearch() {
   const raw = $('#q').value, n = norm(raw);
@@ -597,7 +765,7 @@ async function resolveRq() {
     const o = lookupOut(await liveLookup(digits.length >= 8 ? digits : 'R:' + digits)), r = o.riders[0];
     if (!r || !r.rider_name) { info.innerHTML = '<span class="badge bad">RIDER NOT FOUND</span>'; return null; }
     S.rq = { rider_id: r.rider_id, rider_name: r.rider_name, order_code: digits.length >= 8 ? digits : '' };
-    info.innerHTML = `<b>${esc(r.rider_name)}</b> <span class="ltr mono">${esc(r.rider_id)}</span>${S.rq.order_code ? ' <span class="badge">#' + esc(S.rq.order_code) + '</span>' : ''}`;
+    info.innerHTML = rqTarget(r.rider_id, r.rider_name) + (S.rq.order_code ? ' <span class="badge">#' + esc(S.rq.order_code) + '</span>' : '');
     return S.rq;
   } catch (_) { info.innerHTML = '<span class="badge bad">RIDER NOT FOUND</span>'; return null; }
 }
@@ -660,16 +828,17 @@ async function fillRinfo(id, force) {
   try { const i = await loadRinfo(id, force); paintRinfo(id, rinfoHtml(i)); return i; }
   catch (e) { paintRinfo(id, rinfoErr(id, e)); return null; }
 }
-function enrichCards(root) { [...root.querySelectorAll('[data-rx]')].slice(0, 5).forEach((el) => { fillRinfo(el.dataset.rx); }); }
+function enrichCards(root) { [...root.querySelectorAll('[data-rx]')].slice(0, 5).forEach((el) => { fillRinfo(el.dataset.rx).then(() => bigPhoto(el.dataset.rx)); }); }   // text first, the sharp photo right after
 setInterval(() => document.querySelectorAll('[data-fresh]').forEach((el) => { const s = Math.max(0, Math.round((Date.now() - Number(el.dataset.fresh)) / 1000)); el.textContent = 'Verified live · ' + (s < 5 ? 'just now' : s < 90 ? s + 's ago' : Math.round(s / 60) + 'm ago'); }), 1000);
 
 function rqDurToggle() { const t = ($('#rqTypes .chip.on') || {}).dataset || {}, w = $('#rqDurWrap'); if (w) w.hidden = t.type !== 'SUSPEND'; }
+const rqTarget = (rid, rn) => { const i = (RINFO.get(String(rid)) || {}).info || {}; return `<div class="rqt"><div class="l2">المندوب المستهدف - تأكد قبل الإرسال</div><div><b>${esc(rn || i.rider_name || '-')}</b> <span class="ltr mono">${esc(rid)}</span></div>${i.start_point ? `<div class="l2">${esc(i.start_point)}${i.plate ? ' · ' + esc(i.plate) : ''}</div>` : ''}</div>`; };
 function reqFor(type, rid, rn) {                                              // open the request sheet already filled for this rider
   closeSheet(); reqSheet();
   document.querySelectorAll('#rqTypes .chip').forEach((c) => c.classList.toggle('on', c.dataset.type === type));
   const inp = $('#rqRid'); inp.value = rid + (rn ? ' - ' + rn : ''); inp.dataset.id = rid;
   S.rq = { rider_id: rid, rider_name: rn || '', order_code: '' };
-  $('#rqInfo').innerHTML = `<b>${esc(rn || '-')}</b> <span class="ltr mono">${esc(rid)}</span>`;
+  $('#rqInfo').innerHTML = rqTarget(rid, rn);
   rqDurToggle();
   if (!rn) resolveRq();
 }
@@ -761,7 +930,10 @@ async function start() {
     if (!$('#homeHint')) { const h = document.createElement('div'); h.id = 'homeHint'; h.className = 'l2'; h.style.cssText = 'margin:8px 2px;opacity:.8'; h.textContent = 'ابحث برقم الأوردر، أو بمعرّف المندوب / الموبايل / الاسم / الرقم القومي / رقم اللوحة. ومن بطاقة المندوب اطلب إيقافاً أو فكّاً أو إعادة ضبط كلمة المرور.'; const s = $('#v-susp'); if (s) s.prepend(h); }
   }
   renderAll(); showView(LISTS ? 'orders' : 'susp');
-  if (LISTS) { await loadMyZones(); renderAll(); }
+  await loadMyZones(); zonePickLoad(); loadZoneNames().then(renderZoneBar);
+  if (!$('#zoneBar')) { const zb = document.createElement('div'); zb.id = 'zoneBar'; zb.hidden = true; zb.style.cssText = 'margin:6px 2px'; const q = $('#q'); (q && q.parentElement ? q.parentElement : $('#app')).after(zb); }
+  renderZoneBar(); if (LISTS) renderAll();
+  { const pv = $('#pv'); if (pv && !$('#reloadBtn')) { const b = document.createElement('button'); b.id = 'reloadBtn'; b.className = 'mini'; b.dataset.reload = '1'; b.textContent = 'تحديث الصفحة'; b.style.marginInlineStart = '8px'; pv.after(b); } }
   startStream(); pollLive(true);
   if (S.timers) return;
   S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(() => IDB.gc(), 15 * 60000),
@@ -773,7 +945,10 @@ document.addEventListener('click', (e) => {
   if (t.id === 'lgGo') return signIn($('#lg').value);
   if (t.id === 'lgBack') return gate(loginHtml);
   if (t.closest('[data-bell]')) return toggleNotif();
-  if (t.closest('[data-search-retry]')) return runSearch();
+  if (t.closest('[data-search-retry]')) { S.frUntil = Date.now() + 10000; return runSearch(); }           // a refresh skips the engine's short caches
+  const zp = t.closest('[data-zp]'); if (zp) return zonePickToggle(zp.dataset.zp);
+  const pf = t.closest('[data-pf]'); if (pf) return pfAct(pf.dataset.pf);
+  if (t.closest('[data-reload]')) return location.reload();
   const rqq = t.closest('[data-rqf]'); if (rqq) { S.rqf = rqq.dataset.rqf; return renderReqs(); }
   const nfo = t.closest('[data-nf-open]'); if (nfo) { $('#notif').hidden = true; nfRead(nfo.dataset.nfKey); showView('susp'); return; }
   if (t.closest('[data-nf-all]')) return nfRead('*');
