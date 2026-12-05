@@ -121,6 +121,7 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 .pbar{position:relative;height:16px;border-radius:8px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0 2px}.pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff7a1a,#ffb347);transition:width .4s ease}
 .pbar span{position:absolute;inset:0;display:grid;place-items:center;font:700 10px ui-monospace,Consolas,monospace;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}.pbar.ok i{background:#1fb86f}.pbar.warn i{background:#f5a524}.pbar.bad i{background:#ff5a5f}
 .rqt{border:1px solid #343846;border-radius:12px;padding:8px 10px;margin:6px 0}
+.banner-stale{border:1px solid #f5a524;background:rgba(245,165,36,.12);color:#f5c26b;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:12px}
 </style>
 </head>
 <body>
@@ -160,9 +161,9 @@ html[lang="ar"] .sig .sig-en,html[lang="en"] .sig .sig-ar{display:none}
 
 <script>
 'use strict';
-const PORTAL_VER = '75.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
+const PORTAL_VER = '77.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
 const LISTS = false;                   // v73: no order / rider lists and no counters on the captains' page (search + requests only). true = the old lists (kept for tests / rollback)
-const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
+const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -179,7 +180,7 @@ const reqPill = (st) => { const k = st === 'IN REVIEW' ? 'REVIEW' : st; return `
 const photoSrc = (p) => (p ? (String(p).startsWith('data:') ? p : 'data:image/jpeg;base64,' + p) : '');
 const intl = (p) => { const d = latin(p).replace(/\D/g, ''); return d.startsWith('0020') ? d.slice(2) : d.startsWith('20') ? d : d.startsWith('0') ? '2' + d : d ? '20' + d : ''; };
 const uniq = (a) => [...new Map((a || []).map((o) => [o.order_code, o])).values()];
-const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [], zonePick: [], frUntil: 0 };
+const S = { me: null, zone: 'ALL', live: null, photos: {}, view: 'orders', hybrid: false, sel: new Set(), nD: 25, nR: 25, rf: 'ALL', lastOk: 0, lastEvt: 0, reqs: [], fleet: null, acAbort: null, rows: [], zonePick: [], frUntil: 0, arN: 0, arT: null, staleAge: 0 };
 const ls = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
 function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 2200); }
 function banner(m) { const b = $('#banner'); b.textContent = m; b.hidden = false; clearTimeout(banner.h); banner.h = setTimeout(() => { b.hidden = true; }, 7000); }
@@ -665,7 +666,9 @@ function liveLookup(code, signal, extra) {
   });
 }
 const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', vehicle_type: r.vehicle_type || '', batch_number: r.batch_number || '', plate_source: r.plate_source || '', match: r.match || '', via: r.via || '', previous: !!r.previous, redelivery: !!r.redelivery, start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
+const staleBanner = () => (S.staleAge ? `<div class="banner-stale">بيانات محفوظة منذ ${S.staleAge < 90 ? S.staleAge + ' ث' : Math.round(S.staleAge / 60) + ' د'} - الاتصال بـ Rooster يُستعاد تلقائياً. حالة الإيقاف غير مؤكدة الآن.</div>` : '');
 function lookupOut(res) {                                // /rpc answer -> the portal's order / rider shapes
+  S.staleAge = res.stale ? (res.stale_age || 1) : 0;
   const d = res.data || {}, out = { orders: [], riders: [] };
   if (d.order) { const rs = (d.riders || []).map(riderOut); out.orders.push({ order_code: d.order.order_code, vendor: d.order.vendor, status: (d.order.deliveries && d.order.deliveries[0] && d.order.deliveries[0].status) || d.order.status, zone: d.order.district || '', zone_id: '', delay_minutes: null, is_hybrid: false, riders: rs }); out.riders = rs.filter((r) => r.rider_id); }
   if (d.rider) { out.riders.push(riderOut(d.rider)); (d.rider.others || []).forEach((o) => out.riders.push(riderOut(o))); }
@@ -684,6 +687,7 @@ const SRCH_ERR = { session: 'المنسق غير متصل بـ Rooster / Hurrier
   'scope-identity': 'حدّث الصفحة (Ctrl+Shift+R) ثم أعد المحاولة.', 'scope-unknown': 'هذا البريد غير معروف عند المنسق. راجع المنسق.', 'scope-disabled': 'حسابك غير مفعّل. راجع المنسق.', 'scope-invalid': 'الزونات المعيّنة لك غير صالحة. راجع المنسق.', 'scope-nozones': 'لم يُعيَّن لك أي زون بعد. اطلب من المنسق تعيين زوناتك ثم أعد المحاولة.', 'bridge-off': 'المسار الاحتياطي معطّل لأن الزونات مفعّلة. أعد المحاولة بعد قليل.', 'no-index': 'قائمة المناديب غير جاهزة بعد: اطلب من المنسق تشغيل سحب اللوحات.' };
 const errCard = (err) => {
   let k = err && err.message; const es = engineState();
+  if (k === 'recovering') return `<div class="empty"><div class="big">...</div>جارٍ استعادة الاتصال بـ Rooster / Hurrier تلقائياً (محاولة ${esc(err.n || 1)} من 5). لا داعي لعمل أي شيء.<br><button class="btn sm ghost" style="margin-top:8px" data-search-retry="1">حاول الآن</button></div>`;
   if (k === 'timeout' && es.s === 'session') k = 'session';
   const m = (k === 'timeout' && es.s === 'offline') ? 'لا يوجد منسق متصل (آخر نبض منذ ' + (es.age != null ? es.age : '?') + ' دقيقة). اطلب منه فتح Rooster وHurrier.' : SRCH_ERR[k];
   if (m) return `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">إعادة المحاولة</button></div>`;
@@ -694,10 +698,12 @@ function renderResults(res, pending, err) {
   const box = $('#results'); box.hidden = false; const dbl = doubles();
   const o = (res.orders || []).map((x) => orderCard(x, false, dbl)).join('');
   const r = (res.riders || []).map((x) => `<div class="card"><div class="crow"><div class="cbody"><div class="rr" data-open="${esc(x.rider_id)}" style="cursor:pointer">${rphHtml(x.rider_id)}<div class="rt"><b>${esc(x.rider_name || '-')}</b><small>${esc(x.rider_id)}</small></div></div><div data-rx="${esc(x.rider_id)}"><div class="sk"></div></div></div></div></div>`).join('');
-  box.innerHTML = (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? errCard(err) : '');
+  box.innerHTML = staleBanner() + (o ? '<div class="sec"><span>ORDERS</span></div>' + o : '') + (r ? '<div class="sec"><span>RIDERS</span></div>' + r : '') + (pending ? '<div class="sk"></div>' : '') + (!o && !r && !pending ? errCard(err) : '');
   enrichCards(box); stagePhotos(box);
 }
-async function runSearch() {
+async function runSearch(auto) {
+  if (!auto) { S.arN = 0; clearTimeout(S.arT); }
+  S.staleAge = 0;
   const raw = $('#q').value, n = norm(raw);
   if (S.acAbort) S.acAbort.abort();
   if (!raw.trim()) { $('#results').hidden = true; showView(S.view); return; }
@@ -714,7 +720,13 @@ async function runSearch() {
   if (ac.signal.aborted) return;
   renderResults(first || {}, !first && fire);
   liveP.then((l) => { if (ac.signal.aborted) return; const so = new Set(), sr = new Set(); const m = { orders: [...(first ? first.orders : []), ...l.orders].filter((x) => !so.has(x.order_code) && so.add(x.order_code)), riders: [...(first ? first.riders : []), ...l.riders].filter((x) => !sr.has(x.rider_id) && sr.add(x.rider_id)) }; renderResults(m, false); })
-    .catch((e) => { if (!ac.signal.aborted && !first) renderResults({}, false, e); });
+    .catch((e) => {
+      if (ac.signal.aborted || first) return;
+      if (['session', 'upstream', 'timeout', 'net'].includes(e && e.message) && S.arN < 5) {                           // the coordinator is restoring the session: ask again by itself
+        S.arN++; renderResults({}, false, Object.assign(new Error('recovering'), { n: S.arN }));
+        clearTimeout(S.arT); S.arT = setTimeout(() => { if (($('#q').value || '').trim() === raw.trim()) runSearch(true); }, S.arMs || 4500);
+      } else renderResults({}, false, e);
+    });
 }
 let qT = null;
 const onQ = () => { clearTimeout(qT); qT = setTimeout(runSearch, 250); };
