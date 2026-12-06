@@ -205,7 +205,7 @@ textarea.in{min-height:70px;resize:vertical;direction:ltr;font-family:var(--sans
 'use strict';
 const PORTAL_VER = '81.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
 const LISTS = false;                   // v73: no order / rider lists and no counters on the captains' page (search + requests only). true = the old lists (kept for tests / rollback)
-const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
+const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
