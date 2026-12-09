@@ -164,8 +164,6 @@ textarea.in{min-height:70px;resize:vertical;direction:ltr;font-family:var(--sans
 .sig{padding:16px 0 6px}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .pwcard{margin-top:10px;border:1px solid rgba(43,196,138,.55);background:rgba(43,196,138,.1);border-radius:14px;padding:12px}.pwcard small{color:var(--mut);font-size:12px}.pwcard b{display:block;font-size:21px;letter-spacing:.4px;margin:4px 0 8px;overflow-wrap:anywhere}
-.stp{margin:8px 0 2px;padding:7px 10px;border-radius:10px;background:rgba(43,196,138,.12);border:1px solid rgba(43,196,138,.45);color:#7FE0B8;font-weight:700;font-size:13px}
-.wa{background:#1FA971!important;color:#fff!important}.mini.wa{border-color:#1FA971;color:#7FE0B8!important;background:rgba(31,169,113,.12)!important}.acts{display:flex;gap:6px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -205,9 +203,9 @@ textarea.in{min-height:70px;resize:vertical;direction:ltr;font-family:var(--sans
 
 <script>
 'use strict';
-const PORTAL_VER = '83.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
+const PORTAL_VER = '81.0.0';   // v73: the footer shows the REAL build (it was a hard-coded 69.4.0)
 const LISTS = false;                   // v73: no order / rider lists and no counters on the captains' page (search + requests only). true = the old lists (kept for tests / rollback)
-const WK = 'https://captain-hub-bridge.mostafasayeedxx.workers.dev', TK = 'tc_tok';
+const BRIDGE = 'https://script.google.com/macros/s/AKfycbwgACXosl3HOGjxNCA9IDqoLH-wJK5qkqWK9tq0xxXlPQUZEbMDoz2Otvyi_Bd5M_XiNg/exec', BSECRET = '1234', FB = 'https://captain-hub-default-rtdb.europe-west1.firebasedatabase.app';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
@@ -248,6 +246,11 @@ const IDB = (() => {
   };
 })();
 
+// ---------------------------------------------------------------- Firebase Realtime Database (REST + EventSource streaming, 5s polling fallback)
+async function fb(path, opts, ms) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 8000);
+  try { const r = await fetch(FB + path + '.json', { cache: 'no-store', ...(opts || {}), signal: ac.signal }); if (!r.ok) throw new Error('fb'); return await r.json(); } finally { clearTimeout(to); }
+}
 function setPath(root, path, data) {
   const keys = String(path).split('/').filter(Boolean);
   if (!keys.length) return data;
@@ -259,10 +262,6 @@ function setPath(root, path, data) {
 }
 let renderT = null;
 const scheduleRender = () => { if (renderT) return; renderT = setTimeout(() => { renderT = null; renderAll(); }, 120); };   // big snapshots never freeze the UI
-async function pollLive(force) {                                // a light refresh (the strip also updates from every answer): at start, on focus, every 10 minutes
-  if (!force && Date.now() - S.lastEvt < 120000) return;
-  try { await wk('/v1/captain/live', {}, 8000); } catch (_) { S.cached = true; renderStrip(); }
-}
 function gotLive(live) {
   if (live && typeof live === 'object') { S.live = live; S.lastOk = Date.now(); S.lastEvt = S.lastOk; if (!gotLive.w || S.lastOk - gotLive.w > 10000) { gotLive.w = S.lastOk; LSC.write(); } scheduleRender(); }
 }
@@ -275,112 +274,218 @@ function liveFromTree(t) {
   Object.values(t.z || {}).forEach((n) => { if (n) { orders.push(...(n.o ? Object.values(n.o) : (n.orders || [])).filter(Boolean)); Object.assign(riders, n.r || n.riders || {}); } });
   return { presence: t.presence || {}, t: meta.t, portal_ver: meta.portal_ver, stats: meta.stats, zones: meta.zones || [], fetched: meta.fetched || null, active_orders: { count: orders.length, orders }, riders };
 }
+function v2Targets() {
+  if (!LISTS) return ['/live_v2/presence', '/live_v2/meta'];                                      // a captain with 1-4 assigned zones listens to those zones only (UI-level scoping: see the security notes)
+  const m = mineSet();
+  return m && m.size <= 4 ? ['/live_v2/meta', ...[...m].map((z) => '/live_v2/z/' + zkey(z))] : ['/live_v2'];
+}
+function v2Event(prefix, e, patch) {
+  try {
+    const m = JSON.parse(e.data), base = prefix.replace(/^\/live_v2/, '') + (m.path === '/' ? '' : m.path);
+    if (patch) Object.keys(m.data || {}).forEach((k) => { V2.tree = setPath(V2.tree, base + '/' + k, m.data[k]); });
+    else if (!base) V2.tree = m.data && typeof m.data === 'object' ? m.data : {};
+    else V2.tree = setPath(V2.tree, base, m.data);
+    gotLive(liveFromTree(V2.tree));
+  } catch (_) {}
+}
+async function liveMode() {
+  if (!LISTS) return 'v2';
+  if (V2.mode) return V2.mode;
+  try { const m = await fb('/live_v2/meta', null, 6000); return (V2.mode = m && typeof m === 'object' ? 'v2' : 'legacy'); } catch (_) { return 'legacy'; }
+}
+function stopStreams() { V2.es.forEach((x) => { try { x.close(); } catch (_) {} }); V2.es = []; S.es = null; }
+function startStream() {
+  if (S.es || S.esBusy || !window.EventSource || !FB) return;
+  S.esBusy = true;
+  liveMode().then((mode) => {
+    try {
+      if (mode === 'v2') {
+        V2.tree = {};
+        V2.es = v2Targets().map((p) => {
+          const es = new EventSource(FB + p + '.json');
+          es.addEventListener('put', (e) => v2Event(p, e, false)); es.addEventListener('patch', (e) => v2Event(p, e, true));
+          es.onerror = () => { stopStreams(); setTimeout(startStream, 15000); };
+          return es;
+        });
+        S.es = V2.es[0];
+      } else {
+        const es = new EventSource(FB + '/live_state.json'); S.es = es;
+        es.addEventListener('put', (e) => { try { const m = JSON.parse(e.data); gotLive(m.path === '/' ? m.data : setPath(S.live, m.path, m.data)); } catch (_) {} });
+        es.addEventListener('patch', (e) => { try { const m = JSON.parse(e.data); let cur = S.live; Object.keys(m.data || {}).forEach((k) => { cur = setPath(cur, (m.path === '/' ? '' : m.path) + '/' + k, m.data[k]); }); gotLive(cur); } catch (_) {} });
+        es.onerror = () => { try { es.close(); } catch (_) {} S.es = null; setTimeout(startStream, 15000); };
+      }
+    } catch (_) { S.es = null; }
+  }).finally(() => { S.esBusy = false; });
+}
+async function pollLive(force) {
+  if (!force && Date.now() - S.lastEvt < 8000) return;
+  try {
+    if ((await liveMode()) === 'v2') {
+      const ts = v2Targets(), parts = await Promise.all(ts.map((p) => fb(p, null, 12000)));
+      if (ts.length === 1) V2.tree = parts[0] || {};
+      else { V2.tree = {}; ts.forEach((p, i) => { if (parts[i] != null) V2.tree = setPath(V2.tree, p.replace(/^\/live_v2/, ''), parts[i]); }); }
+      gotLive(liveFromTree(V2.tree));
+    } else gotLive(await fb('/live_state'));
+  } catch (_) { S.cached = true; renderStrip(); }
+}
 // v72: rider photos on demand (one small read per visible rider, cached in IndexedDB) instead of downloading /rider_photos every minute
-const PH_Q = new Set(), PH_MISS = {}, PH_WAIT = []; let phBusy = false, phT = null;
+const PH_Q = new Set(), PH_MISS = {}, PH_WAIT = []; let phActive = 0, phT = null;
 function queuePhoto(id) {
   id = String(id || '');
   if (!id || S.photos[id] || PH_Q.has(id) || (PH_MISS[id] && Date.now() - PH_MISS[id] < 600000)) return;
-  PH_Q.add(id); PH_WAIT.push(id); setTimeout(drainPhotos, 60);                       // a short pause lets the riders of one screen travel together
+  PH_Q.add(id); PH_WAIT.push(id); drainPhotos();
 }
-async function drainPhotos() {
-  if (phBusy) return;
-  phBusy = true;
-  try {
-    while (PH_WAIT.length) {
-      const ids = PH_WAIT.splice(0, 12), need = [];
-      for (const id of ids) { const p = (await IDB.get('p:' + id)) || (await IDB.get('pt:' + id)); if (p) S.photos[id] = p; else need.push(id); }
-      if (need.length) {
-        const j = await wk('/v1/captain/photos', { ids: need }, 10000).catch(() => null);
-        for (const id of need) { const p = j && j.photos && j.photos[id]; if (p) { S.photos[id] = p; await IDB.set('p:' + id, p); } else PH_MISS[id] = Date.now(); }
-      }
-      ids.forEach((id) => PH_Q.delete(id)); clearTimeout(phT); phT = setTimeout(scheduleRender, 300);
-    }
-  } finally { phBusy = false; }
+function drainPhotos() {
+  while (phActive < 4 && PH_WAIT.length) {
+    const id = PH_WAIT.shift(); phActive++;
+    (async () => {
+      try {
+        let p = (await IDB.get('p:' + id)) || (await IDB.get('pt:' + id));
+        if (!p) { const v = await fb('/rider_photos/' + encodeURIComponent(id), null, 8000); p = typeof v === 'string' ? v : ''; if (p) await IDB.set('p:' + id, p); }
+        if (p) { S.photos[id] = p; clearTimeout(phT); phT = setTimeout(scheduleRender, 400); } else PH_MISS[id] = Date.now();
+      } catch (_) { PH_MISS[id] = Date.now(); } finally { PH_Q.delete(id); phActive--; drainPhotos(); }
+    })();
+  }
 }
 
 // ---------------------------------------------------------------- encrypted captains roster (fleet_index.json on GitHub Pages)
+async function getCaptains() { try { const c = await fb('/captains', null, 7000); return c ? Object.values(c).filter((x) => x && x.email) : []; } catch (_) { return null; } }
+async function bridge(body, ms) {
+  if (!BRIDGE) throw new Error('no-bridge');
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 6000);
+  try { const r = await fetch(BRIDGE, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ secret: BSECRET, ...body }), cache: 'no-store', signal: ac.signal }); if (!r.ok) throw new Error('http'); return await r.json(); } finally { clearTimeout(to); }
+}
 
 // ---------------------------------------------------------------- sign in: e-mail only + one-time device approval (bridge)
-
-// ---------------------------------------------------------------- the Cloudflare Worker (one address, simple POSTs: the browser sends no preflight)
-const SESSION_ERR = /^(no-session|bad-session|session-expired|session-revoked)$/;
-let REOPEN = null;
-const reopen = () => REOPEN || (REOPEN = (async () => { try { const j = await wk('/v1/captain/session', { device_id: deviceId() }, 12000, null, true); ls.set(TK, j.token); return true; } catch (_) { return false; } finally { setTimeout(() => { REOPEN = null; }, 3000); } })());
-async function wk(path, body, ms, sig, noRetry) {
-  if (!WK) { const e = new Error('no-worker'); e.code = 'no-worker'; throw e; }
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 10000);
-  if (sig) sig.addEventListener('abort', () => ac.abort());
-  try {
-    const r = await fetch(WK + path, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...(body || {}), tok: ls.get(TK) || '', lh: S.liveH || '' }), cache: 'no-store', signal: ac.signal });
-    const j = await r.json().catch(() => null);
-    if (!j) throw new Error('http');
-    if (j.ok === false) { const e = new Error(j.error || 'refused'); e.code = j.error; e.status = r.status; e.refused = 1; e.extra = j; throw e; }
-    absorb(j);
-    return j;
-  } catch (e) {
-    if (!noRetry && e && e.refused && SESSION_ERR.test(String(e.code)) && ls.get('tc_appr') && await reopen()) return wk(path, body, ms, sig, true);   // an expired session is renewed without asking the captain anything
-    throw e;
-  } finally { clearTimeout(to); }
-}
-/** every answer may carry the engine status and the small live meta: no polling of its own */
-function absorb(j) {
-  if (!j || !j.live_h) return;
-  S.liveH = j.live_h; if (j.live !== undefined) S.meta = j.live;
-  const en = j.engine || {}, pres = en.age_s != null ? { w: { t: Date.now() - en.age_s * 1000, s: en.online ? (en.state || 'ok') : 'offline' } } : {};
-  gotLive(liveFromTree({ meta: S.meta || {}, presence: pres }));
-}
-const wkMsg = (e) => (e && e.code === 'no-worker') ? 'This page is not fully set up yet. Ask your supervisor to publish it again.'
-  : (e && e.code === 'disabled') ? 'This account is disabled. Contact your supervisor.'
-  : (e && e.code === 'too-many-pending') ? 'Too many pending requests for this email. Ask your supervisor.'
-  : (e && e.code === 'bad-email') ? 'Enter a valid email'
-  : (e && e.refused) ? 'The approval service refused the request (' + String(e.code || e.message).slice(0, 40) + '). Tell your supervisor.'
-  : (e && e.name === 'AbortError') ? 'The server is slow. Try again in a moment.'
-  : 'Cannot reach the approval service. Check your connection and try again.';
 function deviceId() { let d = ls.get('tc_device'); if (!d) { d = 'd' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); ls.set('tc_device', d); } return d; }
 function gate(html) { $('#app').hidden = true; $('#gate').hidden = false; $('#gMsg').innerHTML = html; }
 const loginHtml = '<p>Enter your email to continue</p><input id="lg" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="name@company.com"><div style="margin-top:12px"><button class="btn" id="lgGo" style="width:100%">Continue</button></div>';
+const PW_ITER = 100000;
+const EK = async (email) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tlbc|' + String(email).trim().toLowerCase()))), (x) => x.toString(16).padStart(2, '0')).join('').slice(0, 20);   // same key the supervisor's engine computes
+async function pbkdf(text, saltB64, iter) {                                       // PBKDF2-SHA256, 256 bits, base64 (identical on the supervisor side)
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(text)), 'PBKDF2', false, ['deriveBits']);
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: b64(saltB64), iterations: iter, hash: 'SHA-256' }, base, 256))));
+}
+const newSalt = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+const authOf = async (ek) => { const a = await fb('/captain_auth/' + ek, null, 6000); return a && typeof a === 'object' ? a : null; };
+const isRemoved = async (ek) => { try { const r = await fb('/removed/' + ek, null, 5000); return !!(r && r.t); } catch (_) { return false; } };
+const pwValid = (p) => p.length >= 6 && p.length <= 64;
+const fld = (id, type, ph, ac, extra) => '<input id="' + id + '" type="' + type + '" placeholder="' + ph + '" autocomplete="' + ac + '" autocapitalize="off" spellcheck="false"' + (extra || '') + '>';
 const backBtn = '<button class="btn ghost" id="lgBack" style="width:100%;margin-top:8px">Back</button>';
 const setErr = (m) => { const e = $('#lgErr'); if (e) e.textContent = m || ''; };
-let GATE_RUN = 0;
-async function openSession() {                                                    // the device is approved: ask for the session and open
-  const me = S.me, j = await wk('/v1/captain/session', { device_id: deviceId() }, 12000, null, true);
-  ls.set(TK, j.token); ls.set('tc_email', me.email); ls.set('tc_appr', me.email); setErr('');
-  S.me = { email: me.email, name: (j.captain && j.captain.name) || me.name, zones: ((j.captain && j.captain.zones) || []).map(String) };
+let LOCK = { n: 0, until: 0 };
+const locked = () => { if (Date.now() < LOCK.until) { setErr('Too many attempts. Wait ' + Math.ceil((LOCK.until - Date.now()) / 1000) + ' seconds.'); return true; } return false; };
+const failed = () => { LOCK.n++; if (LOCK.n >= 3) LOCK.until = Date.now() + 15000 * (LOCK.n - 2); };
+function enter() {                                                                // the device is trusted from now on: the page opens straight away next time
+  ls.set('tc_appr', S.me.email); ls.set('tc_email', S.me.email); setErr('');
+  bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 5000).catch(() => {});
   start();
+}
+async function savePassword(pw) {                                                 // PUT replaces the whole node: a used reset code disappears with it
+  const salt = newSalt();
+  await fb('/captain_auth/' + S.ek, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ s: salt, i: PW_ITER, h: await pbkdf(pw, salt, PW_ITER), t: Date.now() }) }, 8000);
 }
 async function signIn(email) {
   setErr('');
   email = latin(email).trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { setErr('Enter a valid email'); return; }
   const btn = $('#lgGo'); if (btn) btn.disabled = true;
-  try { S.me = { email, name: nameFromEmail(email) }; ls.set('tc_email', email); await accessFlow(); }
-  finally { const b2 = $('#lgGo'); if (b2) b2.disabled = false; }
+  try {
+    const caps = await getCaptains();                                             // any e-mail may ask to enter: the supervisor approves or rejects it
+    const cap = caps && caps.find((c) => String(c.email || '').toLowerCase() === email);
+    if (cap && cap.on === 0) { setErr('This account is disabled. Contact the supervisor.'); return; }
+    S.me = { email, name: (cap && cap.name) || nameFromEmail(email) };
+    ls.set('tc_email', email);
+    let rm = false, auth = null;
+    try { S.ek = await EK(email); [rm, auth] = await Promise.all([isRemoved(S.ek), authOf(S.ek)]); } catch (_) { /* offline: the device check below decides */ }
+    if (rm) return removedGate();
+    if (auth && auth.h) return passwordGate(auth);
+    await deviceGate();
+  } finally { const b2 = $('#lgGo'); if (b2) b2.disabled = false; }
 }
-async function accessFlow() {                                                     // any e-mail may ask; a controller approves once; then the page opens (same as v79 / v81)
-  const me = S.me, run = ++GATE_RUN; let st = '';
-  try { st = (await wk('/v1/captain/access', { email: me.email, device_id: deviceId(), name: me.name, zone: S.zone }, 12000)).status; }
-  catch (e) { setErr(wkMsg(e)); gate(loginHtml); return; }
-  let waited = false;
-  while (st === 'pending') {
+function removedGate() { gate('<p><span class="badge bad">Account removed</span></p><p>This email was removed. You can ask to join again.</p><button class="btn" id="rmAgain" style="width:100%">Ask to join again</button>' + backBtn); }
+function passwordGate(auth) {
+  S.auth = auth; setErr('');
+  gate('<p><span class="badge ok">Welcome back</span></p><p class="mono">' + esc(S.me.email) + '</p>' + fld('pw', 'password', 'Password', 'current-password') + '<div style="margin-top:12px"><button class="btn" id="pwGo" style="width:100%">Sign in</button></div><button class="linkbtn" id="pwForgot">Forgot your password?</button>' + backBtn);
+  const i = $('#pw'); if (i) i.focus();
+}
+async function pwSubmit() {
+  const pw = ($('#pw') || {}).value || '';
+  if (locked()) return;
+  if (!pw) { setErr('Enter your password'); return; }
+  let ok = false;
+  try { const a = (await authOf(S.ek)) || S.auth; ok = !!(a && a.h) && (await pbkdf(pw, a.s, a.i || PW_ITER)) === a.h; } catch (_) { setErr('No connection. Try again.'); return; }
+  if (!ok) { failed(); setErr('Wrong password'); return; }
+  LOCK = { n: 0, until: 0 }; enter();
+}
+function createGate() {
+  setErr('');
+  gate('<p><span class="badge ok">Approved</span></p><p>Create your password. Next time you sign in with your email and this password.</p>' + fld('pw1', 'password', 'New password (6+ characters)', 'new-password') + fld('pw2', 'password', 'Repeat password', 'new-password') + '<div style="margin-top:12px"><button class="btn" id="pwCreate" style="width:100%">Save and continue</button></div>');
+  const i = $('#pw1'); if (i) i.focus();
+}
+async function createSubmit() {
+  const a = ($('#pw1') || {}).value || '', c = ($('#pw2') || {}).value || '';
+  if (!pwValid(a)) { setErr('Use 6 to 64 characters'); return; }
+  if (a !== c) { setErr('The two passwords do not match'); return; }
+  try {
+    if (!S.ek) S.ek = await EK(S.me.email);
+    const cur = await authOf(S.ek);
+    if (cur && cur.h) { passwordGate(cur); setErr('A password already exists. Sign in with it.'); return; }
+    await savePassword(a);
+  } catch (_) { setErr('No connection. Try again.'); return; }
+  enter();
+}
+function forgotGate() {
+  setErr('');
+  gate('<p><b>Reset your password</b></p><p class="l2">Ask your supervisor for a reset code, then enter it here with a new password.</p>' + fld('rc', 'text', '8-digit code', 'one-time-code', ' inputmode="numeric" maxlength="9"') + fld('pw1', 'password', 'New password (6+ characters)', 'new-password') + fld('pw2', 'password', 'Repeat password', 'new-password') + '<div style="margin-top:12px"><button class="btn" id="rcGo" style="width:100%">Reset password</button></div><button class="btn ghost" id="pwBack" style="width:100%;margin-top:8px">Back</button>');
+  const i = $('#rc'); if (i) i.focus();
+}
+async function resetSubmit() {
+  const code = latin(($('#rc') || {}).value || '').replace(/\D/g, ''), a = ($('#pw1') || {}).value || '', c = ($('#pw2') || {}).value || '';
+  if (locked()) return;
+  if (code.length !== 8) { setErr('Enter the 8-digit code'); return; }
+  if (!pwValid(a)) { setErr('Use 6 to 64 characters'); return; }
+  if (a !== c) { setErr('The two passwords do not match'); return; }
+  try {
+    const rst = await fb('/captain_auth/' + S.ek + '/rst', null, 6000);
+    if (!rst || !rst.h || Date.now() > Number(rst.exp)) { setErr('This code is not valid or has expired. Ask for a new one.'); return; }
+    if ((await pbkdf(code, rst.s, rst.i || PW_ITER)) !== rst.h) { failed(); setErr('Wrong code'); return; }
+    await savePassword(a);
+  } catch (_) { setErr('No connection. Try again.'); return; }
+  LOCK = { n: 0, until: 0 }; enter();
+}
+async function removedCheck() {                                                   // the supervisor removed this e-mail: sign out here too
+  if (!S.me) return;
+  try { if (!S.ek) S.ek = await EK(S.me.email); if (await isRemoved(S.ek)) logout('Your access was removed.'); } catch (_) { /* next check */ }
+}
+async function silentCheck() { try { const j = await bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 7000); if (j && j.status === 'denied') logout(); } catch (_) { /* cached mode */ } removedCheck(); }
+const bridgeMsg = (e) => (e && e.message === 'no-bridge') ? 'This page is not fully set up yet. Ask your supervisor to publish it again.'
+  : (e && e.refused) ? 'The approval service refused the request (' + String(e.message).slice(0, 40) + '). Tell your supervisor.'
+  : (e && e.name === 'AbortError') ? 'The server is slow. Try again in a moment.'
+  : 'Cannot reach the approval service. Check your connection and try again.';
+let GATE_RUN = 0;                                                                 // leaving the waiting screen stops its polling
+async function deviceGate() {
+  const me = S.me, run = ++GATE_RUN; let waited = false;
+  for (;;) {
+    let st = '';
+    try {
+      const j = await bridge({ action: 'hb', email: me.email, device_id: deviceId(), name: me.name, zone: S.zone }, 7000);
+      if (!j || j.ok === false || !j.status) { const er = new Error((j && j.error) || 'bad-response'); er.refused = 1; throw er; }   // a refusal is NOT "waiting"
+      st = j.status;
+    } catch (e) { if (ls.get('tc_appr') === me.email) st = 'approved'; else { setErr(bridgeMsg(e)); gate(loginHtml); return; } }
+    if (st === 'approved' && S.ek && await isRemoved(S.ek)) st = 'pending';        // a removed e-mail waits for the supervisor again, even if the device was approved long ago
+    if (st === 'approved') {
+      if (waited) notify('acct:approved:' + me.email, 'Account approved', 'Your request was approved. You can now use CAPTAIN HUB.', '');
+      let au = null; try { if (!S.ek) S.ek = await EK(me.email); au = await authOf(S.ek); } catch (_) { au = null; }
+      if (au && au.h) return passwordGate(au);
+      return createGate();
+    }
+    if (st === 'denied') { notify('acct:denied:' + me.email, 'Access denied', 'This request was not approved.', ''); gate('<p><span class="badge bad">Access denied</span></p><p>Your request was not approved.</p><button class="btn ghost" id="lgBack">Back</button>'); return; }
     waited = true;
     gate('<div class="spin"></div><p><span class="badge warn">Waiting for approval</span></p><p class="mono">' + esc(me.email) + '</p><p class="l2">Your request was sent. You will enter as soon as it is approved.</p><button class="btn ghost" id="lgBack" style="width:100%;margin-top:6px">Cancel</button>');
-    try { st = (await wk('/v1/captain/access/status', { device_id: deviceId(), wait: 20 }, 30000)).status; } catch (e) { await sleep(3000); }   // ONE long request instead of a poll every 3 s
+    await sleep(3000);
     if ($('#gate').hidden || run !== GATE_RUN) return;
   }
-  if (st === 'approved') {
-    try { if (waited) notify('acct:approved:' + me.email, 'Account approved', 'Your request was approved. You can now use CAPTAIN HUB.', ''); await openSession(); }
-    catch (e) { setErr(wkMsg(e)); gate(loginHtml); }
-    return;
-  }
-  if (st === 'revoked') { gate('<p><span class="badge bad">Account removed</span></p><p>This email was removed. You can ask to join again.</p><button class="btn" id="rmAgain" style="width:100%">Ask to join again</button>' + backBtn); return; }
-  notify('acct:denied:' + me.email, 'Access denied', 'This request was not approved.', '');
-  gate('<p><span class="badge bad">Access denied</span></p><p>Your request was not approved.</p><button class="btn ghost" id="lgBack">Back</button>');
-}
-let SC_AT = 0;
-async function silentCheck() {                                                    // at start and when the page comes back (not every few seconds): is this captain still allowed?
-  if (Date.now() - SC_AT < 300000) return; SC_AT = Date.now();
-  try { await wk('/v1/captain/me', {}, 8000); }
-  catch (e) { if (e && e.refused) logout('Your access was removed.'); }          // the session could not be renewed: the device was revoked or the captain removed
 }
 
 // ---------------------------------------------------------------- derived data (everything below works on the in-memory live state)
@@ -462,7 +567,7 @@ const ZN_KEY = 'tc_zn', ZP_KEY = 'tc_zp';
 const zoneName = (id) => (S.zn && S.zn[String(id)]) || ('زون ' + id);
 async function loadZoneNames() {
   try { const c = JSON.parse(ls.get(ZN_KEY) || 'null'); if (c && Date.now() - c.t < 6 * 3600000) { S.zn = c.v; return; } } catch (_) { /* refetch */ }
-  try { const a = (await wk('/v1/captain/docs', { k: 'pub:zones' }, 6000)).v; const v = {}; (Array.isArray(a) ? a : Object.values(a || {})).forEach((z) => { if (z && z.id != null) v[String(z.id)] = String(z.name || ''); }); S.zn = v; ls.set(ZN_KEY, JSON.stringify({ t: Date.now(), v })); } catch (_) { S.zn = S.zn || {}; }
+  try { const a = await fb('/live_v2/zones', null, 5000); const v = {}; (Array.isArray(a) ? a : Object.values(a || {})).forEach((z) => { if (z && z.id != null) v[String(z.id)] = String(z.name || ''); }); S.zn = v; ls.set(ZN_KEY, JSON.stringify({ t: Date.now(), v })); } catch (_) { S.zn = S.zn || {}; }
 }
 function zonePickLoad() { try { const a = JSON.parse(ls.get(ZP_KEY) || '[]'); const mine = new Set((S.me && S.me.zones) || []); S.zonePick = (Array.isArray(a) ? a : []).map(String).filter((z) => mine.has(z)).slice(0, 2); } catch (_) { S.zonePick = []; } }
 function zonePickToggle(id) {
@@ -555,10 +660,19 @@ function renderStrip() {
   const b = $('#live'); b.className = 'badge ' + (up ? 'ok' : 'warn');
   b.innerHTML = up ? `<i class="pulse" style="width:8px;height:8px"></i><span>LIVE STREAM ${age}s</span>` : '<span>CACHED MODE</span>';
 }
-async function loadMyZones() {                                  // zones assigned to this captain by the supervisor
-  try { const j = await wk('/v1/captain/me', {}, 7000); S.me.zones = (j.captain.zones || []).map(String); S.me.name = j.captain.name || S.me.name; } catch (_) { S.me.zones = S.me.zones || []; }
+async function loadMyZones() {                                // zones assigned to this captain by the supervisor (/captains[].zones)
+  try { const caps = await getCaptains(); const me = caps && caps.find((c) => String(c.email).toLowerCase() === S.me.email); S.me.zones = me && Array.isArray(me.zones) ? me.zones.map(String) : []; } catch (_) { S.me.zones = S.me.zones || []; }
 }
-let REQ = { since: 0, running: false };
+let REQ_NOIDX = false;
+async function fbq(path, query, ms) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms || 8000);
+  try { const r = await fetch(FB + path + '.json?' + query, { cache: 'no-store', signal: ac.signal }); if (!r.ok) { const e = new Error('fb' + r.status); e.status = r.status; throw e; } return await r.json(); } finally { clearTimeout(to); }
+}
+async function myReqs() {                                     // only MY requests when the database has the index; otherwise the old full read (auto fallback on HTTP 400)
+  const em = String(S.me.email || '').toLowerCase();
+  if (!REQ_NOIDX) { try { return (await fbq('/captain_requests', 'orderBy=%22captain_email%22&equalTo=' + encodeURIComponent(JSON.stringify(em)), 6000)) || {}; } catch (e) { if (e && e.status === 400) REQ_NOIDX = true; else throw e; } }
+  return (await fb('/captain_requests', null, 6000)) || {};
+}
 function renderGap() {                                        // Hurrier says N orders exist, we fetched fewer: say so instead of looking complete
   const f = live().fetched, host = $('#kp'); if (!host) return;
   let el = $('#gapWarn');
@@ -623,23 +737,75 @@ const rpcKind = (code) => {
   return { q, kind: /^R:/i.test(raw) ? 'rider' : (/^\d+$/.test(q) ? 'auto' : 'rider') };
 };
 // ---- health of the primary path (Firebase) and the automatic fallback (the supervisor's browser session, through the Apps Script bridge)
-const FBH = { mode: 'fb', fails: 0 };                                          // "slow" badge only (no second path any more)
-const fbNote = (ok) => { FBH.fails = ok ? 0 : FBH.fails + 1; };
+const FBH = { mode: 'fb', fails: 0, okRun: 0, bridgeOff: false, probe: null };
 const restricted = () => !!(S.me && S.me.zones && S.me.zones.length);
-async function liveLookup(code, signal, extra) {
-  const ex = extra || {}, { q, kind } = rpcKind(code);
-  const body = { code: q || '', kind, zs: (S.zonePick || []).slice(0, 2), fr: ex.fr ? 1 : 0, wait: 9, ...(ex.ids ? { ids: ex.ids } : {}) };
-  let r;
-  try {
-    r = await wk('/v1/captain/lookup', body, 16000, signal);
-    if (r.pending) r = await wk('/v1/captain/lookup/continue', { id: r.id, wait: 8 }, 14000, signal);   // the engine is a little slow: one more wait on the same job
-    fbNote(true);
-  } catch (e) { if (!(e && (e.name === 'AbortError' || e.message === 'abort'))) fbNote(false); throw (e && e.name === 'AbortError') ? new Error('abort') : e; }
-  if (r.pending) throw new Error('timeout');
-  const res = r.res || {};
-  if (r.stale) { res.stale = true; res.stale_age = Math.max(1, Math.ceil((r.stale_age_s || 0) / 60)); }      // the last answer, flagged, instead of an error
-  if (res.ok) return res;
-  const e = new Error(res.err || 'nf'); e.definite = true; e.scoped = !!res.scoped; throw e;
+const bridgeEligible = (q, kind, ex) => !!BRIDGE && !FBH.bridgeOff && !restricted() && !ex.ids && !['photo', 'photos', 'zoneriders'].includes(kind) && ((kind === 'rider' && /^\d{1,10}$/.test(q)) || /^\d{6,14}$/.test(q));   // the bridge only carries numeric codes (Code.gs contract)
+function setLinkMode(mode) {
+  if (FBH.mode === mode) return;
+  FBH.mode = mode; renderStrip();
+  if (mode === 'bridge' && !FBH.probe) FBH.probe = setInterval(probeFb, 15000);
+  if (mode === 'fb' && FBH.probe) { clearInterval(FBH.probe); FBH.probe = null; }
+}
+async function probeFb() {                                                                                           // back to Firebase after two quick, healthy answers
+  const t0 = Date.now();
+  try { await fb('/live_v2/presence', null, 3000); if (Date.now() - t0 < 1500) { if (++FBH.okRun >= 2) { FBH.fails = 0; FBH.okRun = 0; setLinkMode('fb'); } } else FBH.okRun = 0; } catch (_) { FBH.okRun = 0; }
+}
+const fbNote = (ok) => { if (ok) { FBH.fails = 0; return; } FBH.fails++; FBH.okRun = 0; if (FBH.fails >= 2 && !!BRIDGE && !FBH.bridgeOff && !restricted()) setLinkMode('bridge'); };
+const idBody = (ex) => ({ em: S.me ? String(S.me.email || '').toLowerCase() : '', zs: (S.zonePick || []).slice(0, 2), ...(ex && ex.ids ? { ids: ex.ids } : {}), ...(S.frUntil > Date.now() ? { fr: 1 } : {}) });
+function viaFirebase(q, kind, ex, signal) {
+  const id = 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), t = Date.now();
+  return new Promise((resolve, reject) => {
+    let done = false, es = null, poll = null, to = null;
+    const fin = (fn, v) => { if (done) return; done = true; clearInterval(poll); clearTimeout(to); try { if (es) es.close(); } catch (_) {} fb('/rpc/' + id, { method: 'DELETE' }, 3000).catch(() => {}); fn(v); };
+    const got = (r) => { if (r && typeof r === 'object' && r.t) { if (r.ok) fin(resolve, r); else { const e = new Error(r.err || 'nf'); e.definite = true; e.scoped = !!r.scoped; fin(reject, e); } } };
+    if (signal) signal.addEventListener('abort', () => fin(reject, new Error('abort')));
+    to = setTimeout(() => fin(reject, new Error('timeout')), 14000);                  // the engine answers within ~8 s (its own deadline) + its polling
+    fb('/rpc/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: q || 'x', kind, t, ...idBody(ex) }) }, 4000).then(() => {
+      if (done) return;
+      try { if (window.EventSource) { es = new EventSource(FB + '/rpc/' + id + '/res.json'); es.addEventListener('put', (e) => { try { got(JSON.parse(e.data).data); } catch (_) {} }); } } catch (_) { es = null; }
+      poll = setInterval(() => { fb('/rpc/' + id + '/res', null, 2500).then(got).catch(() => {}); }, 700);
+    }).catch(() => fin(reject, new Error('net')));
+  });
+}
+async function viaBridge(q, kind, signal) {                                                                           // request -> (the engine on the supervisor's browser answers) -> result
+  const code = kind === 'rider' ? 'R:' + q : q, t0 = Date.now();
+  const r0 = await bridge({ action: 'request', code }, 5000).catch(() => null);
+  if (!r0 || r0.ok === false) throw new Error('net');
+  for (;;) {
+    if (signal && signal.aborted) throw new Error('abort');
+    if (Date.now() - t0 > 12000) throw new Error('timeout');
+    const j = await bridge({ action: 'result', code }, 5000).catch(() => null);
+    if (j && j.status === 'ready' && j.data) {
+      let res = null; try { res = JSON.parse(j.data); } catch (_) { res = null; }
+      if (!res) throw new Error('net');
+      if (res.ok === false) { const e = new Error(res.err === 'bridge-off' ? 'bridge-off' : (res.err || 'nf')); e.definite = res.err !== 'bridge-off'; e.scoped = !!res.scoped; throw e; }
+      return res;
+    }
+    await new Promise((r) => setTimeout(r, 900));
+  }
+}
+function liveLookup(code, signal, extra) {
+  const ex = extra || {}, { q, kind } = rpcKind(code), canB = bridgeEligible(q, kind, ex);
+  return new Promise((resolve, reject) => {
+    let settled = false, pending = 0, hedge = null; const errs = [], started = { fb: 0, br: 0 };
+    const end = (fn, v) => { if (settled) return; settled = true; clearTimeout(hedge); fn(v); };
+    const startFb = () => { if (started.fb) return; started.fb = 1; run('fb', viaFirebase(q, kind, ex, signal)); };
+    const startBr = () => { if (started.br || !canB || FBH.bridgeOff) return; started.br = 1; run('bridge', viaBridge(q, kind, signal)); };
+    function run(name, p) {
+      pending++;
+      p.then((r) => { if (name === 'fb') fbNote(true); end(resolve, r); }).catch((e) => {
+        pending--;
+        if (e.message === 'bridge-off') FBH.bridgeOff = true;
+        else if (e.definite) return end(reject, e);                                                                 // the engine answered (not found / scope / session ...): final
+        if (name === 'fb' && e.message !== 'abort') fbNote(false);
+        errs.push(e);
+        if (name === 'fb') startBr(); else startFb();                                                               // the other path takes over at once
+        if (pending === 0) end(reject, errs[errs.length - 1] || new Error('net'));
+      });
+    }
+    if (signal) signal.addEventListener('abort', () => end(reject, new Error('abort')));
+    if (FBH.mode === 'bridge' && canB) { startBr(); hedge = setTimeout(startFb, 2500); } else { startFb(); hedge = setTimeout(startBr, 3500); }   // slow Firebase: the bridge joins after 3.5 s
+  });
 }
 const riderOut = (r) => ({ rider_id: r.rooster_id || r.rider_id || '', rider_name: r.rider_name || r.name || '', rider_phone: r.rider_phone || r.phone_number || '', contract_name: r.contract_name || '', photo_base64: r.photo_big || r.photo_base64 || r.photo || '', delivery_status: r.delivery_status || '', role: r.role || '', accepted_at: r.accepted_at || '', plate: r.plate || '', vehicle_type: r.vehicle_type || '', batch_number: r.batch_number || '', plate_source: r.plate_source || '', match: r.match || '', via: r.via || '', previous: !!r.previous, redelivery: !!r.redelivery, start_point: r.start_point || '', start_point_src: r.start_point_src || '', stop: r.stop || null, checked_at: r.checked_at || 0, status: r.status || '', on_shift: r.on_shift || 0 });
 const staleBanner = () => (S.staleAge ? `<div class="banner-stale">بيانات محفوظة منذ ${S.staleAge < 90 ? S.staleAge + ' ث' : Math.round(S.staleAge / 60) + ' د'} - الاتصال بـ Rooster يُستعاد تلقائياً. حالة الإيقاف غير مؤكدة الآن.</div>` : '');
@@ -660,10 +826,10 @@ function localSearch(n) {
   return { orders, riders };
 }
 const SRCH_ERR = { session: 'المشرف غير متصل بـ Rooster / Hurrier (انتهت الجلسة). اطلب منه تسجيل الدخول من جديد.', timeout: 'لم يرد أي مشرف خلال 9 ثوانٍ. تأكد أن المشرف متصل وحاول مرة ثانية.', net: 'مشكلة اتصال. حاول مرة ثانية.', forbidden: 'النظام رفض هذا الطلب (لا صلاحية). أبلغ المشرف.', upstream: 'Rooster / Hurrier لم يردّ في الوقت المحدد. حاول بعد قليل.',
-  'scope-identity': 'حدّث الصفحة (Ctrl+Shift+R) ثم أعد المحاولة.', 'scope-unknown': 'هذا البريد غير معروف عند المشرف. راجع المشرف.', 'scope-disabled': 'حسابك غير مفعّل. راجع المشرف.', 'scope-invalid': 'الزونات المعيّنة لك غير صالحة. راجع المشرف.', 'scope-nozones': 'لم يُعيَّن لك أي زون بعد. اطلب من المشرف تعيين زوناتك ثم أعد المحاولة.', 'bridge-off': 'أعد المحاولة بعد قليل.', 'no-index': 'قائمة المناديب غير جاهزة بعد: اطلب من المشرف تشغيل سحب اللوحات.' };
+  'scope-identity': 'حدّث الصفحة (Ctrl+Shift+R) ثم أعد المحاولة.', 'scope-unknown': 'هذا البريد غير معروف عند المشرف. راجع المشرف.', 'scope-disabled': 'حسابك غير مفعّل. راجع المشرف.', 'scope-invalid': 'الزونات المعيّنة لك غير صالحة. راجع المشرف.', 'scope-nozones': 'لم يُعيَّن لك أي زون بعد. اطلب من المشرف تعيين زوناتك ثم أعد المحاولة.', 'bridge-off': 'المسار الاحتياطي معطّل لأن الزونات مفعّلة. أعد المحاولة بعد قليل.', 'no-index': 'قائمة المناديب غير جاهزة بعد: اطلب من المشرف تشغيل سحب اللوحات.' };
 const errCard = (err) => {
   let k = err && err.message; const es = engineState();
-  if (k === 'recovering') return `<div class="empty"><div class="sk"></div><div class="sk" style="width:72%"></div><div class="sk" style="width:88%"></div><div class="l2" style="margin-top:10px">Loading the data…</div></div>`;
+  if (k === 'recovering') return `<div class="empty"><div class="big">...</div>جارٍ استعادة الاتصال بـ Rooster / Hurrier تلقائياً (محاولة ${esc(err.n || 1)} من 5). لا داعي لعمل أي شيء.<br><button class="btn sm ghost" style="margin-top:8px" data-search-retry="1">حاول الآن</button></div>`;
   if (k === 'timeout' && es.s === 'session') k = 'session';
   const m = (k === 'timeout' && es.s === 'offline') ? 'لا يوجد مشرف متصل (آخر نبض منذ ' + (es.age != null ? es.age : '?') + ' دقيقة). اطلب منه فتح Rooster وHurrier.' : SRCH_ERR[k];
   if (m) return `<div class="empty"><div class="big">!</div>${esc(m)}<br><button class="btn sm" style="margin-top:8px" data-search-retry="1">إعادة المحاولة</button></div>`;
@@ -711,62 +877,17 @@ const onQ = () => { clearTimeout(qT); qT = setTimeout(runSearch, 250); };
 const TYPES = [['SUSPEND', 'Suspend'], ['UNSUSPEND', 'Lift suspension'], ['PASSWORD_RESET', 'Reset password']];
 const REASON_LAB = { 'LATE PICKUP': 'Late pickup', 'RUDE BEHAVIOR': 'Rude behavior', 'NO SHOW': 'No show', 'CUSTOMER COMPLAINT': 'Customer complaint', OTHER: 'Other' };   // the stored value stays the same: the supervisor reads it
 const DURS = [['24h', '1 day'], ['2d', '2 days'], ['3d', '3 days'], ['7d', '1 week'], ['365d', '1 year'], ['inv', 'Until investigation']];   // keys = supervisor side durations
-function applyReqs(j) {
-  const seen = (() => { try { return JSON.parse(ls.get('tc_req_seen') || '{}'); } catch (_) { return {}; } })();
-  const mine = (j.requests || []).slice().sort((a, b) => b.t - a.t);
-  let changed = false;
-  mine.forEach((q) => { if (seen[q.id] === 'IN REVIEW' && q.status !== 'IN REVIEW') { changed = true; banner('Request updated: ' + q.rider_id + ' - ' + (REQ_LAB[q.status] || q.status)); } seen[q.id] = q.status; nfReq(q); pwClaim(q); });
-  ls.set('tc_req_seen', JSON.stringify(seen));
-  if (changed) chime();
-  S.reqs = mine; renderReqs();
-  try {
-    const acked = JSON.parse(ls.get('tc_ack') || '{}'), need = mine.filter((q) => ['EXECUTED', 'REJECTED', 'UNVERIFIED'].includes(q.status) && acked[q.id] !== q.status).map((q) => ({ id: q.id, status: q.status }));
-    if (need.length && !document.hidden) wk('/v1/captain/ack', { items: need }, 8000).then(() => { need.forEach((x) => { acked[x.id] = x.status; }); ls.set('tc_ack', JSON.stringify(Object.fromEntries(Object.entries(acked).slice(-120)))); }).catch(() => {});
-  } catch (_) { /* the next list tries again */ }
-}
-const isOpen = (q) => q.status === 'IN REVIEW' || q.status === 'UNVERIFIED';
 async function pollReqs() {
-  if (REQ.running || !S.me) return;
-  REQ.running = true;
   try {
-    for (let i = 0; i < 400; i++) {
-      const j = await wk('/v1/captain/requests/list', { since: REQ.since, wait: S.reqs.some(isOpen) && !document.hidden ? 25 : 0 }, 35000);
-      REQ.since = j.t || REQ.since; applyReqs(j);
-      if (!S.reqs.some(isOpen) || document.hidden) break;                                           // still open: wait on the next change
-    }
-  } catch (_) { /* keep the last list; the next trigger tries again */ } finally { REQ.running = false; }
-}
-
-// ---------------------------------------------------------------- WhatsApp: the same problem, sent to the supervisor from the phone (the WhatsApp app opens). Only the data that exists; nothing is mandatory.
-const WA_TYPE = { SUSPEND: 'طلب إيقاف مندوب', UNSUSPEND: 'طلب فك إيقاف مندوب', PASSWORD_RESET: 'طلب تغيير باسورد مندوب' };
-const WA_REASON = { 'LATE PICKUP': 'تأخير في الاستلام', 'RUDE BEHAVIOR': 'سلوك غير لائق', 'NO SHOW': 'عدم حضور', 'CUSTOMER COMPLAINT': 'شكوى عميل', OTHER: 'أخرى' };
-const WA_DUR = { '24h': 'يوم', '2d': 'يومان', '3d': '3 أيام', '7d': 'أسبوع', '365d': 'سنة', inv: 'لحين التحقيق' };
-function waText(d) {
-  const L = ['🔔 ' + (WA_TYPE[d.type] || 'طلب من الكابتن')];
-  if (d.rider_id) L.push('🆔 المندوب: ' + [d.rider_name, d.rider_id].filter(Boolean).join(' - '));
-  if (d.order_code) L.push('📦 الأوردر: ' + d.order_code);
-  if (d.reason && d.type !== 'PASSWORD_RESET') L.push('⚠️ السبب: ' + (WA_REASON[d.reason] || d.reason));
-  if (d.type === 'SUSPEND' && d.dur) L.push('⏱️ المدة المطلوبة: ' + (WA_DUR[d.dur] || d.dur));
-  if (d.cmt) L.push('📝 ملاحظة: ' + d.cmt);
-  if (S.me && S.me.email) L.push('👤 الكابتن: ' + [S.me.name, S.me.email].filter(Boolean).join(' - '));
-  L.push('', '📎 لو معاك صور أو فيديو أو أي إثبات للتحقيق ابعتهم هنا في نفس المحادثة.');
-  return L.join('\n');
-}
-const waOpen = (text) => { const n = String((S && S.wa) || '').replace(/\D/g, ''); window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(text), '_blank', 'noopener'); };
-function waDraft() {                                                              // from whatever is filled in the request sheet right now
-  const ty = $('#rqTypes .chip.on'), on = $('#rqReasons .chip.on'), du = $('#rqDur .chip.on'), cm = $('#rqCmt'), idIn = $('#sheet input');
-  return { type: ty ? ty.dataset.type : 'SUSPEND', rider_id: (S.rq && S.rq.rider_id) || String((idIn || {}).value || '').replace(/\D/g, ''), rider_name: (S.rq && S.rq.rider_name) || '', order_code: (S.rq && S.rq.order_code) || '', reason: on ? on.dataset.reason : '', dur: du ? du.dataset.dur : '', cmt: cm ? cm.value.trim() : '' };
-}
-function waSend(id) { if (id === 'draft') return waOpen(waText(waDraft())); const q = (S.reqs || []).find((x) => x.id === id); if (q) waOpen(waText(q)); }
-// ---------------------------------------------------------------- the details of one request (from the bell, or from the list)
-function openReqDetail(id) {
-  showView('susp');
-  const q = (S.reqs || []).find((x) => x.id === id); if (!q) return;
-  const row = (l, v) => (v ? `<div class="f"><span>${l}</span><b>${esc(v)}</b></div>` : '');
-  const ty = (TY_LABEL[q.type] || [q.type])[0], dur = q.type === 'SUSPEND' && q.dur ? ((DURS.find((d) => d[0] === q.dur) || [])[1] || q.dur) : '';
-  openSheet(`<h3>Request details</h3><div>${reqPill(q.status)}</div>${reqTrack(q.status)}${q.type === 'SUSPEND' && q.status === 'EXECUTED' && q.stopped ? `<div class="stp">✓ تم الإيقاف · ${esc(q.stopped.date)} · ${esc(q.stopped.time)}</div>` : ''}
-    ${row('Type', ty)}${row('Rider', [q.rider_name, q.rider_id].filter(Boolean).join(' · '))}${row('Order', q.order_code)}${row('Reason', REASON_LAB[q.reason] || q.reason)}${row('Duration', dur)}${row('Your comment', q.cmt)}${row('Reply', q.note)}${row('Sent', fmtAt(q.t))}${q.status !== 'IN REVIEW' ? row('Decided', fmtAt(q.decided_at || q.updated_at)) : ''}
-    <div class="l3"><button class="btn" data-wa="${esc(q.id)}" style="flex:1">WhatsApp</button><button class="btn ghost" data-close="1" style="flex:1">Close</button></div>`);
+    const all = await myReqs();
+    const seen = (() => { try { return JSON.parse(ls.get('tc_req_seen') || '{}'); } catch (_) { return {}; } })();
+    const mine = Object.entries(all).filter(([, q]) => q && String(q.captain_email || '').toLowerCase() === S.me.email && Date.now() - (Number(q.t) || 0) < 24 * 3600000).map(([id, q]) => ({ id, ...q })).sort((a, b) => b.t - a.t);
+    let changed = false;
+    mine.forEach((q) => { if (seen[q.id] === 'IN REVIEW' && q.status !== 'IN REVIEW') { changed = true; banner('Request updated: ' + q.rider_id + ' - ' + (REQ_LAB[q.status] || q.status)); } seen[q.id] = q.status; nfReq(q); pwClaim(q); });
+    ls.set('tc_req_seen', JSON.stringify(seen));
+    if (changed) chime();
+    S.reqs = mine; renderReqs();
+  } catch (_) { /* keep the last list */ }
 }
 const TY_LABEL = { SUSPEND: ['STOP', 'إيقاف'], UNSUSPEND: ['UNSTOP', 'فك إيقاف'], PASSWORD_RESET: ['PASSWORD', 'باسورد'] };
 function renderReqs() {
@@ -778,10 +899,10 @@ function renderReqs() {
   $('#sList').innerHTML = `<div class="chips">${[['ALL', 'All'], ['OPEN', 'Pending'], ['DONE', 'Done']].map(([k, t]) => `<button class="chip ${f === k ? 'on' : ''}" data-rqf="${k}">${t}</button>`).join('')}</div>`
     + (rows.map((q) => { const ty = TY_LABEL[q.type] || [String(q.type || ''), ''], dl = { app: 'Your new password is shown below.', whatsapp: 'Your supervisor will send the new password on WhatsApp.' }[q.delivery] || '', pwv = (() => { if (q.type !== 'PASSWORD_RESET') return ''; try { const x = JSON.parse(ls.get('tc_pwshow_' + q.id) || 'null'); return x && x.pw && Date.now() - x.t < 864e5 ? `<div class="pwcard"><small>Your new password</small><b class="ltr mono">${esc(x.pw)}</b><div class="acts"><button class="mini" data-cp="${esc(x.pw)}">Copy</button><button class="mini" data-pwhide="${esc(q.id)}">Hide</button></div></div>` : ''; } catch (_) { return ''; } })();
       return `<div class="it s-${open(q) ? 'PENDING' : q.status === 'EXECUTED' ? 'SUSPENSION' : 'REJECTED'}"><div class="l1"><b>${ty[0]}</b><b class="ltr mono">${esc(q.rider_id)}</b>${reqPill(q.status)}</div>
-        ${reqTrack(q.status)}${q.type === 'SUSPEND' && q.status === 'EXECUTED' && q.stopped ? `<div class="stp">✓ تم الإيقاف · ${esc(q.stopped.date)} · ${esc(q.stopped.time)}</div>` : ''}
+        ${reqTrack(q.status)}
         <div class="l2">${esc(q.rider_name || '')}${q.reason ? ' - ' + esc(REASON_LAB[q.reason] || q.reason) : ''}${q.dur && q.type === 'SUSPEND' ? ' - ' + esc((DURS.find((d) => d[0] === q.dur) || [0, q.dur])[1]) : ''}</div>
         ${q.note ? `<div class="l2">Note: ${esc(q.note)}</div>` : ''}${q.status === 'UNVERIFIED' ? '<div class="l2">Sent for execution. Waiting for Rooster to confirm.</div>' : ''}${q.type === 'PASSWORD_RESET' && q.status === 'EXECUTED' && dl && !pwv ? `<div class="l2">${dl}</div>` : ''}${pwv}
-        <div class="l2 mono" style="font-size:11px">${tm(q.t)}</div><div class="acts"><button class="mini" data-req-open="${esc(q.id)}">Details</button>${(q.status === 'IN REVIEW' || q.status === 'UNVERIFIED') ? `<button class="mini wa" data-wa="${esc(q.id)}">WhatsApp</button>` : ''}</div></div>`; }).join('') || '<div class="empty">No requests yet</div>');
+        <div class="l2 mono" style="font-size:11px">${tm(q.t)}</div></div>`; }).join('') || '<div class="empty">No requests yet</div>');
 }
 function reqSheet() {
   openSheet(`<h3>New request</h3><div class="chips" id="rqTypes">${TYPES.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-type="${k}">${t}</button>`).join('')}</div>
@@ -789,7 +910,7 @@ function reqSheet() {
     <div id="rqDurWrap"><div class="sec"><span>Duration</span></div><div class="chips" id="rqDur">${DURS.map(([k, t], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-dur="${k}">${t}</button>`).join('')}</div></div>
     <div id="rqReasonWrap"><div class="sec"><span>Reason</span></div><div class="chips" id="rqReasons">${REASONS.map((r) => `<button class="chip" data-reason="${esc(r)}">${esc(REASON_LAB[r] || r)}</button>`).join('')}</div></div>
     <div id="rqCmtWrap"><div class="sec"><span>Comment (optional)</span></div><textarea class="in" id="rqCmt" dir="auto" maxlength="200" rows="2" placeholder="A short note for the supervisor"></textarea></div>
-    <div class="l3"><button class="btn" id="rqGo" style="flex:1">Send request</button><button class="btn ghost" data-close="1">Cancel</button></div><div class="l3"><button class="btn wa" type="button" data-wa="draft" style="flex:1">💬 Send on WhatsApp instead</button></div><div class="err" id="rqErr"></div>`);
+    <div class="l3"><button class="btn" id="rqGo" style="flex:1">Send request</button><button class="btn ghost" data-close="1">Cancel</button></div><div class="err" id="rqErr"></div>`);
 }
 S.rq = null;
 async function resolveRq() {
@@ -813,14 +934,14 @@ async function submitReq() {
   if (!on && type !== 'PASSWORD_RESET') { $('#rqErr').textContent = 'Choose a reason'; return; }
   if (S.reqs.some((q) => q.rider_id === rid && q.type === type && q.status === 'IN REVIEW')) { $('#rqErr').textContent = 'A request for this rider is already in review'; return; }
   const btn = $('#rqGo'); btn.disabled = true;
+  const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const rider = { rider_name: S.rq.rider_name };
   let pk = null;
-  if (type === 'PASSWORD_RESET') { try { pk = await makePwKey('tmp'); } catch (_) { pk = null; } }   // the supervisor can then deliver the new password inside the app
+  if (type === 'PASSWORD_RESET') { try { pk = await makePwKey(id); } catch (_) { pk = null; } }   // the supervisor can then deliver the new password inside the app
   try {
-    const cmt = type !== 'PASSWORD_RESET' && ($('#rqCmt') || {}).value ? $('#rqCmt').value.trim().slice(0, 200) : '';
-    const j = await wk('/v1/captain/requests', { type, rider_id: rid, rider_name: S.rq.rider_name || '', order_code: S.rq.order_code || '', reason: on ? on.dataset.reason : 'PASSWORD', zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', ...(cmt ? { cmt } : {}), ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}), ...(pk ? { pk } : {}) }, 12000);
-    if (pk) { ls.set('tc_pk_' + j.id, ls.get('tc_pk_tmp')); ls.set('tc_pk_tmp', ''); }
-    closeSheet(); toast('Request sent'); REQ.since = 0; pollReqs();
-  } catch (e) { ls.set('tc_pk_tmp', ''); $('#rqErr').textContent = e && e.code === 'duplicate' ? 'A request for this rider is already in review' : e && e.code === 'too-many-requests' ? 'Too many requests. Try again later.' : e && e.refused ? wkMsg(e) : 'No connection. Try again.'; }
+    await fb('/captain_requests/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, type, rider_id: rid, rider_name: rider.rider_name || '', order_code: S.rq.order_code || '', note: '', reason: on ? on.dataset.reason : 'PASSWORD', captain_email: String(S.me.email).toLowerCase(), captain_name: S.me.name, zone: S.zone === 'ALL' ? '' : (zones().find((z) => z.zone_id === S.zone) || {}).zone_name || '', t: Date.now(), status: 'IN REVIEW', ...(type !== 'PASSWORD_RESET' && ($('#rqCmt') || {}).value && $('#rqCmt').value.trim() ? { cmt: $('#rqCmt').value.trim().slice(0, 200) } : {}), ...(type === 'SUSPEND' ? { dur: (($('#rqDur .chip.on') || {}).dataset || {}).dur || '24h' } : {}), ...(pk ? { pk } : {}) }) }, 7000);
+    closeSheet(); toast('Request sent'); pollReqs();
+  } catch (_) { $('#rqErr').textContent = 'No connection. Try again.'; }
   btn.disabled = false;
 }
 
@@ -923,7 +1044,7 @@ async function pwClaim(q) {
   if (q.delivery === 'whatsapp') { PW_DONE.add(q.id); ls.set('tc_pk_' + q.id, ''); notify('pw:wa:' + q.id, 'Password changed', 'Your supervisor will send you the new password on WhatsApp.', q.id); return; }
   if ((PW_TRY[q.id] = (PW_TRY[q.id] || 0) + 1) > 12) return;
   try {
-    const d = await wk('/v1/captain/requests/pw', { id: q.id }, 8000);
+    const d = await fb('/pw_delivery/' + encodeURIComponent(q.id), null, 7000);
     if (!d || !d.c) return;                                              // not delivered yet: the next poll tries again
     const key = await crypto.subtle.importKey('jwk', JSON.parse(raw), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
     const pw = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key, Uint8Array.from(atob(d.c), (c) => c.charCodeAt(0))));
@@ -932,6 +1053,7 @@ async function pwClaim(q) {
     openSheet(`<h3>Your new password</h3><div class="f"><span>Rider</span><b class="ltr mono">${esc(q.rider_id)}</b></div><div class="pwcard"><small>New password</small><b class="ltr mono" id="pwShow">${esc(pw)}</b></div><div class="l2">Copy it now. It also stays under your request for 24 hours.</div><div class="l3"><button class="btn" data-cp="${esc(pw)}" style="flex:1">Copy</button><button class="btn ghost" data-close="1" style="flex:1">Close</button></div>`);
     renderReqs();
     ls.set('tc_pk_' + q.id, '');
+    fb('/pw_delivery/' + encodeURIComponent(q.id), { method: 'DELETE' }, 5000).catch(() => {});
     try { chime(); } catch (_) {}
   } catch (_) { /* retried at the next poll */ }
 }
@@ -953,7 +1075,7 @@ function showView(v) {
   $('#fab').hidden = !(v === 'orders' && S.sel.size);
   window.scrollTo({ top: 0 });
 }
-function logout(msg) { ls.set('tc_appr', ''); ls.set('tc_email', ''); ls.set(TK, ''); if (S.timers) S.timers.forEach(clearInterval); if (msg) ls.set('tc_msg', msg); location.reload(); }   // a reload also stops every timer and stream of the old session
+function logout(msg) { ls.set('tc_appr', ''); ls.set('tc_email', ''); if (msg) ls.set('tc_msg', msg); location.reload(); }   // a reload also stops every timer and stream of the old session
 async function start() {
   $('#gate').hidden = true; $('#app').hidden = false;
   S.zone = ls.get('tc_zone') || 'ALL';
@@ -967,24 +1089,25 @@ async function start() {
   }
   renderAll(); showView(LISTS ? 'orders' : 'susp');
   await loadMyZones(); zonePickLoad(); loadZoneNames().then(renderZoneBar);
-  wk('/v1/captain/docs', { k: 'pub:cfg' }, 6000).then((j) => { S.wa = (j.v && j.v.wa) || ''; }).catch(() => {});
   if (!$('#zoneBar')) { const zb = document.createElement('div'); zb.id = 'zoneBar'; zb.hidden = true; zb.style.cssText = 'margin:6px 2px'; const q = $('#q'); (q && q.parentElement ? q.parentElement : $('#app')).after(zb); }
   renderZoneBar(); if (LISTS) renderAll();
   { const ft = document.querySelector('footer.sig'); if (ft && !$('#reloadBtn')) { const b = document.createElement('button'); b.id = 'reloadBtn'; b.className = 'mini'; b.dataset.reload = '1'; b.textContent = 'Reload'; b.style.marginInlineStart = '8px'; ft.appendChild(b); } }
-  pollLive(true); pollReqs();
+  startStream(); pollLive(true);
   if (S.timers) return;
-  S.timers = [setInterval(renderStrip, 1000), setInterval(() => IDB.gc(), 15 * 60000), setInterval(() => { if (!document.hidden) pollLive(false); }, 600000)];   // the strip rides on every answer; this only covers quiet times
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(false); pollReqs(); silentCheck(); } });
+  S.timers = [setInterval(() => { if (!document.hidden) pollLive(false); }, 5000), setInterval(renderStrip, 1000), setInterval(() => IDB.gc(), 15 * 60000),
+    setInterval(() => { if (!document.hidden) { bridge({ action: 'hb', email: S.me.email, device_id: deviceId(), name: S.me.name, zone: S.zone }, 5000).then((j) => { if (j && j.status === 'denied') logout(); }).catch(() => {}); pollReqs(); removedCheck(); } }, 20000),
+    setInterval(() => { if (!document.hidden && S.reqs.some((q) => q.status === 'IN REVIEW' || q.status === 'UNVERIFIED')) pollReqs(); }, 4000)];   // an open request is checked every 4 s
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pollLive(true); pollReqs(); removedCheck(); } });
 }
 document.addEventListener('click', (e) => {
   const t = e.target;
   if (t.id === 'lgGo') return signIn($('#lg').value);
-  if (t.id === 'lgBack') { GATE_RUN++; setErr(''); return gate(loginHtml); }
-  if (t.id === 'rmAgain') { ls.set('tc_device', ''); return accessFlow(); }
-  const nfi = t.closest('[data-nf-open]');
-  if (nfi) { const k = nfi.dataset.nfKey; nfRead(k); const n = nfLoad().find((x) => x.key === k) || {}, ids = [n.ref, ...String(k).split(':')].filter(Boolean), id = ids.find((x) => (S.reqs || []).some((q) => q.id === x)); const el = $('#notif'); if (el) el.hidden = true; if (id) openReqDetail(id); else showView('susp'); return; }
-  const wab = t.closest('[data-wa]'); if (wab) return waSend(wab.dataset.wa);
-  const rdb = t.closest('[data-req-open]'); if (rdb) return openReqDetail(rdb.dataset.reqOpen);
+  if (t.id === 'lgBack' || t.id === 'pwBack') { GATE_RUN++; setErr(''); return gate(loginHtml); }
+  if (t.id === 'pwGo') return pwSubmit();
+  if (t.id === 'pwForgot') return forgotGate();
+  if (t.id === 'pwCreate') return createSubmit();
+  if (t.id === 'rcGo') return resetSubmit();
+  if (t.id === 'rmAgain') { ls.set('tc_device', ''); return deviceGate(); }
   if (t.closest('[data-bell]')) return toggleNotif();
   if (t.closest('[data-search-retry]')) { S.frUntil = Date.now() + 10000; return runSearch(); }           // a refresh skips the engine's short caches
   const zp = t.closest('[data-zp]'); if (zp) return zonePickToggle(zp.dataset.zp);
@@ -1032,7 +1155,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'rqRid') { clearTimeout(resolveRq.h); S.rq = null; resolveRq.h = setTimeout(resolveRq, 500); const v = latin(e.target.value).toLowerCase(); delete e.target.dataset.id; const rs = Object.values(live().riders || {}); const hits = v.length >= 2 ? rs.filter((r) => r.rider_id.startsWith(v) || String(r.rider_name || '').toLowerCase().includes(v)).slice(0, 5) : []; $('#rqSug').innerHTML = hits.map((r) => `<button class="chip" data-sug="${esc(r.rider_id)}" data-n="${esc(r.rider_name)}">${esc(r.rider_id)} - ${esc(r.rider_name)}</button>`).join(''); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
-document.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target) return; const id = e.target.id; if (id === 'lg') signIn(e.target.value); });
+document.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !e.target) return; const id = e.target.id; if (id === 'lg') signIn(e.target.value); else if (id === 'pw') pwSubmit(); else if (id === 'pw2') ($('#rc') ? resetSubmit() : createSubmit()); });
 function verLt(a, b) { const x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; }
 function cleanStale() {                                  // browsers must never stay stuck on a cached older portal
   if (!verLt(ls.get('tc_ver'), PORTAL_VER)) return;
@@ -1045,10 +1168,9 @@ function cleanStale() {                                  // browsers must never 
   cleanStale();
   { const m = ls.get('tc_msg'); if (m) { ls.set('tc_msg', ''); setErr(m); } }
   if (!(window.crypto && crypto.subtle)) { $('#gate').hidden = false; $('#lgErr').textContent = 'Open this link in a modern browser over HTTPS'; return; }
-  if (!WK) { $('#gate').hidden = false; setErr('This page is not connected yet. Ask your supervisor to publish it again.'); return; }
+  if (!FB) { $('#gate').hidden = false; setErr('This page is not connected to its database yet. Ask your supervisor to publish it again.'); return; }
   const em = ls.get('tc_email');
-  if (em && ls.get('tc_appr') === em && ls.get(TK)) { S.me = { email: em, name: nameFromEmail(em) }; start(); silentCheck(); }
-  else if (em && ls.get('tc_appr') === em) { S.me = { email: em, name: nameFromEmail(em) }; reopen().then((ok) => { if (ok) start(); else { $('#gate').hidden = false; } }); }
+  if (em && ls.get('tc_appr') === em) { S.me = { email: em, name: nameFromEmail(em) }; start(); silentCheck(); }
   else $('#gate').hidden = false;
 })();
 </script>
